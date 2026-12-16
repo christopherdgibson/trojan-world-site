@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <style>
+      #startupOverlay {
+        position: fixed;
+        inset: 0;
+        background: var(--bg);
+        z-index: 100;
+        opacity: 1;
+      }
+      #startupOverlay.hidden {
+        transition: opacity 0.15s ease-out;
+        opacity: 0;
+        pointer-events: none;
+      }
+    </style>
+    <base href="/" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" charset="UTF-8" />
+    <title id="title-placeholder">A-muse - Home</title>
+    <link rel="stylesheet" href="/assets/styles/style.css" />
+    <link rel="icon" type="image/x-icon" href="/assets/favicon.ico"/>
+    <!-- <link rel="icon" type="image/svg+xml" href="./favicon.svg"/> -->
+    <script>
+      (function () {
+        var root = document.documentElement;
+
+        var dark = matchMedia('(prefers-color-scheme: dark)').matches;
+        try {
+          var t = localStorage.getItem('theme');
+          if (t) dark = t === 'dark';
+        } catch (e) {}
+        root.dataset.theme = dark ? 'dark' : 'light';
+
+        try {
+          var h = JSON.parse(localStorage.getItem('hue'));
+          if (h && isFinite(h.hue) && isFinite(h.accent)) {
+            root.style.setProperty('--hue', h.hue);
+            root.style.setProperty('--hue-accent', h.accent);
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+
+  <div id="startupOverlay"></div>
+  <body>
+    <article id="body-placeholder">Loading...</article>
+  </body>
+
+  <script type="module" src="/assets/ts/main.ts"></script>
+</html>

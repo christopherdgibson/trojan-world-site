@@ -1,0 +1,58 @@
+<div class="backdrop" aria-hidden="true"><i class="blob"></i><i class="blob"></i><i class="blob"></i></div>
+<div class="segmented-container">
+  <div class="segmented" role="radiogroup" aria-label={label}>
+    <legend class="sr-only">Appearance Theme</legend>
+    <label class="segmented-option">
+      <input
+        type="radio"
+        name="theme"
+        id="theme-system"
+        value="system"
+        checked
+      />
+      <span>System</span>
+    </label>
+    <label class="segmented-option">
+      <input
+        type="radio"
+        name="theme"
+        id="theme-light"
+        value="light"
+      />
+      <span>Light</span>
+    </label>
+    <label class="segmented-option">
+      <input
+        type="radio"
+        name="theme"
+        id="theme-dark"
+        value="dark"
+      />
+      <span>Dark</span>
+    </label>
+  </div>
+</div>
+
+<div class="sky" id="sky"></div>
+
+<main class="hero">
+
+
+  <h1>Ideas that never sit still</h1>
+  <p>Click the floating words that interest you, or tick them below. Then sign up for updates tailored to your picks.</p>
+
+  <section class="interests" aria-labelledby="interestsTitle">
+    <h2 class="interests-title" id="interestsTitle">Your interests</h2>
+    <p class="interests-hint" id="interestCount" aria-live="polite">None selected yet</p>
+    <div class="interest-list" id="interestList" role="group" aria-labelledby="interestsTitle"></div>
+  </section>
+
+  <form class="signup" id="signup" novalidate>
+    <label class="sr-only" for="email">Email address</label>
+    <input type="email" id="email" name="email" placeholder="you@example.com" autocomplete="email" required>
+    <input type="text" name="hp_field" class="sr-only" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <button class="btn" type="submit">Subscribe</button>
+  </form>
+  <p class="signup-status" id="signupStatus" role="status" aria-live="polite"></p>
+  <p class="signup-note">We’ll only email you about the interests you picked. Unsubscribe any time.</p>
+</main>

@@ -1,0 +1,12 @@
+<!-- 404.html -->
+<!DOCTYPE html>
+<html>
+<head>
+  <script>
+    // Redirect to index with the path preserved
+    const base = '/trojan-world-site';
+    sessionStorage.setItem('redirect', location.pathname);
+    location.replace(base);
+  </script>
+</head>
+</html>

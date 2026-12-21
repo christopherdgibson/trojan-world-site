@@ -29,7 +29,24 @@ export function initGrowingIcons(skySelector: string) {
   interface Bubble { text?: string; quote?: string; author?: string }
 
   interface InterestInput extends Bubble { label: string; layer?: LayerName }
-  interface ImageInput extends Bubble { src: string; layer?: LayerName }
+  type Side = 'bottom' | 'top' | 'left' | 'right';
+  type Origin = 'ground' | 'ceiling' | 'left' | 'right';
+
+  /**
+   * Where a picture's stem base is. `side` is the picture edge the stem leaves from (the flower grows
+   * away from that edge); `at` is 0..1 along that edge (left to right for bottom/top, top to bottom
+   * for left/right). Default: the middle of the bottom edge, an upright flower.
+   */
+  interface Anchor { side?: Side; at?: number }
+
+  /** How a garden flower is placed. All optional. */
+  interface Placement {
+    anchor?: Anchor;
+    origin?: Origin;     // which edge of the stage it grows from; default follows the anchor, else ORIGIN_PLAN
+    rootAt?: number;     // 0..1 along that edge (x on ground/ceiling, y on a wall); default spreads them out
+  }
+
+  interface ImageInput extends Bubble, Placement { src: string; layer?: LayerName }
 
   interface Interest extends InterestInput { kind: 'interest'; hue: number }
   interface ImageSource extends ImageInput { kind: 'image' }
@@ -82,77 +99,55 @@ export function initGrowingIcons(skySelector: string) {
   //    the checkbox list and the hover bubbles. The quotes are well-known
   //    attributions: verify them, or swap in your own.
   // ======================================================================
-//   const INTEREST_DATA: InterestInput[] = [
-//     { label: 'Design',      layer: 'front', quote: 'Design is not just what it looks like and feels like. Design is how it works.', author: 'Steve Jobs' },
-//     { label: 'Music',       layer: 'front', quote: 'Without music, life would be a mistake.', author: 'Friedrich Nietzsche' },
-//     { label: 'Travel',      layer: 'mid',   quote: 'A journey of a thousand miles begins with a single step.', author: 'Lao Tzu' },
-//     { label: 'Coding',      layer: 'mid',   quote: 'Programs must be written for people to read, and only incidentally for machines to execute.', author: 'Harold Abelson' },
-//     { label: 'Photography', quote: 'You don’t take a photograph, you make it.', author: 'Ansel Adams' },
-//     { label: 'Cooking',     quote: 'The only real stumbling block is fear of failure.', author: 'Julia Child' },
-//     { label: 'Reading',     quote: 'A book must be the axe for the frozen sea within us.', author: 'Franz Kafka' },
-//     { label: 'Fitness',     quote: 'It is exercise alone that supports the spirits, and keeps the mind in vigor.', author: 'Cicero' },
-//   ];
-
   const INTEREST_DATA: InterestInput[] = [
     { label: 'Workshops',      layer: 'front' },
     { label: 'Lunchtime',       layer: 'front' },
     { label: 'Co-working',      layer: 'mid' },
     { label: 'Gallery',      layer: 'mid' },
-    ];
+  ];
   const INTERESTS: Interest[] = INTEREST_DATA.map((o, i): Interest => ({
     ...o, kind: 'interest', hue: (i * 37 + 215) % 360,
   }));
 
+  // ---- Your photos -----------------------------------------------------
   const quotes = {
-        muse: {quote: "The Muse invoked, sit down to write; blot out, correct, insert, refine, enlarge, diminish, interline.", author: "Jonathan Swift"},
-        promise: {quote: "The most glorious moments in your life are not the so-called days of success, but rather those days when out of dejection and despair you feel rise in you a challenge to life, and the promise of future accomplishments.", author: "Gustave Flaubert"},
-        perfection: {quote: "Perfection is attained by slow degrees; it requires the hand of time.", author: "Voltaire"},
-        austen: {quote: "Oh! do not attack me with your watch. A watch is always too fast or too slow. I cannot be dictated to by a watch.", author: "Jane Austen"},
-        deadlines: {quote: "I love deadlines. I like the whooshing sound they make as they fly by.", author: "Douglas Adams"},
-        wilde: {quote: "To love oneself is the beginning of a lifelong romance.", author: "Oscar Wilde"},
-        book: {quote: 'A book must be the axe for the frozen sea within us.', author: 'Franz Kafka'}
-    }
+    muse: {quote: "The Muse invoked, sit down to write; blot out, correct, insert, refine, enlarge, diminish, interline.", author: "Jonathan Swift"},
+    promise: {quote: "The most glorious moments in your life are not the so-called days of success, but rather those days when out of dejection and despair you feel rise in you a challenge to life, and the promise of future accomplishments.", author: "Gustave Flaubert"},
+    perfection: {quote: "Perfection is attained by slow degrees; it requires the hand of time.", author: "Voltaire"},
+    austen: {quote: "Oh! do not attack me with your watch. A watch is always too fast or too slow. I cannot be dictated to by a watch.", author: "Jane Austen"},
+    deadlines: {quote: "I love deadlines. I like the whooshing sound they make as they fly by.", author: "Douglas Adams"},
+    wilde: {quote: "To love oneself is the beginning of a lifelong romance.", author: "Oscar Wilde"},
+    book: {quote: 'A book must be the axe for the frozen sea within us.', author: 'Franz Kafka'}
+  };
 
-    const photos: ImageInput[] = [
-        {src: 'blue-flower-pruned', ...quotes['promise'], layer: 'front'},
-        {src: 'kidney-flower-1-pruned', ...quotes['deadlines']}
-        // {src: 'aqua-flower', ...quotes['muse'], layer: 'front'},
-        // {src: 'blue_flower', ...quotes['promise'], layer: 'front'},
-        // {src: 'butcher-flower_1', ...quotes['perfection'], layer: 'front'},
-        // {src: 'butcher-flower_2'},
-        // {src: 'kidney-flower_1', ...quotes['deadlines']},
-        // {src: 'kidney-flower_2'},
-        // {src: 'kiwi-flower', ...quotes['wilde']},
-        // {src: 'pink-flower'},
-        // {src: 'pomegranate-flower', ...quotes['book']},
-        // {src: 'red-back-flower'},
-        // {src: 'red-flower_1'},
-        // {src: 'red-flower_2'},
-        // {src: 'waving-flower', ...quotes['austen']},
-    ];
+  // Add `anchor` / `origin` / `rootAt` to any entry (see Anchor and Placement above), e.g.
+  //   { src: 'tulip', ...quotes.wilde, anchor: { side: 'bottom', at: 0.2 } }   stem at the lower left, grows from the ground
+  //   { src: 'iris',  ...quotes.muse,  anchor: { side: 'left', at: 0.4 }, rootAt: 0.5 }   drawn sideways; left wall, halfway down
+  const photos: ImageInput[] = [
+    {src: 'blue-flower-pruned', ...quotes['promise'], anchor: { side: 'bottom', at: 0.5 }, origin: 'ground', layer: 'front'},
+    {src: 'kidney-flower-1-pruned', ...quotes['deadlines'], anchor: { side: 'bottom', at: 0.5 }, origin: 'ceiling'},
+    {src: 'red-flower-1-pruned', ...quotes['wilde'], anchor: { side: 'bottom', at: 0.05 }, origin: 'right'},
+    {src: 'butcher-flower-2-pruned', ...quotes['austen'], anchor: { side: 'left', at: 0.5 }, origin: 'left'}
+  ];
 
-    const randomLayer = (first: LayerName, second: LayerName, firstShare = MID_SHARE) => Math.random() < firstShare ? first : second;
+  const randomLayer = (first: LayerName, second: LayerName, firstShare = MID_SHARE) => Math.random() < firstShare ? first : second;
 
-    const base = '';
+  const base = '';   // '' gives /images/...; use '.' for ./images/... (needed when opening the file straight from disk)
 
-    const flowerPhotos: ImageSource[] = photos.map(p => {
-        const layer = p.quote ? randomLayer('front', 'mid') : 'back';
-        return {
-            kind: 'image',
-            src: `${base}/images/${p.src}.png`,
-            quote: p.quote,
-            author: p.author,
-            layer: layer
-        }
-    });
-  
+  const flowerPhotos: ImageSource[] = photos.map((p): ImageSource => {
+    const layer = p.quote ? randomLayer('front', 'mid') : 'back';
+    return {
+      ...p,                                        // carries quote, author, anchor, origin and rootAt through
+      kind: 'image',
+      src: `${base}/images/${p.src}.png`,
+      layer: layer
+    };
+  });
 
-  // Optional extra floating images (not selectable), e.g. { src: './images/leaf.png', text: 'A leaf', layer: 'back' }
-//   const photos: ImageInput[] = [];
-  const photoSources: ImageSource[] = photos.map((p): ImageSource => ({ ...p, kind: 'image' }));
+  // The same list can float in the sky too: set this to flowerPhotos.
+  const FLOATING_PHOTOS: ImageSource[] = [];
 
-//   const sources: Placed[] = [...INTERESTS, ...photoTiles].map((s): Placed => ({
-  const sources: Placed[] = [...INTERESTS].map((s): Placed => ({
+  const sources: Placed[] = [...INTERESTS, ...FLOATING_PHOTOS].map((s): Placed => ({
     ...s,
     layer: s.layer ?? randomLayer('mid', 'back'),
   }));
@@ -170,8 +165,7 @@ export function initGrowingIcons(skySelector: string) {
     return el;
   }
 
-  const sky = document.querySelector(skySelector);
-  if (!sky) return;
+  const sky = must<HTMLDivElement>(skySelector);
   const countEl = must<HTMLElement>('#interestCount');
   const listEl = must<HTMLElement>('#interestList');
   const backdrop = must<HTMLElement>('.backdrop');
@@ -331,7 +325,6 @@ export function initGrowingIcons(skySelector: string) {
 
   // ---- Hover-to-pause, dragging, click-to-select -------------------------
   function attach(it: Floater): void {
-    if (!sky) return;
     const el = it.el;
     let offX = 0, offY = 0, startX = 0, startY = 0, moved = false;
     let vx = 0, vy = 0;
@@ -392,7 +385,6 @@ export function initGrowingIcons(skySelector: string) {
     });
 
     function release(e: PointerEvent): void {
-        if (!sky) return;
       if (!it.dragging) return;
       it.dragging = false;
       el.classList.remove('dragging');
@@ -493,7 +485,6 @@ export function initGrowingIcons(skySelector: string) {
 
   // ---- Starting positions: jittered grid so nothing clumps ----------------
   function scatter(): void {
-    if (!sky) return;
     const W = sky.clientWidth, H = sky.clientHeight;
     const cols = Math.ceil(Math.sqrt((count * W) / H));
     const rows = Math.ceil(count / cols);
@@ -508,20 +499,27 @@ export function initGrowingIcons(skySelector: string) {
   // 5. GARDEN: stems draw themselves out of the ground, ceiling or walls.
   //    The bloom rides the tip, unfurling as it grows, and shows a quote on hover.
   // ======================================================================
-  interface FlowerPhoto { src: string; quote?: string; author?: string; hue?: number }
-  interface FlowerSpec { src: string; quote?: string; author?: string; hue: number }
-  type Origin = 'ground' | 'ceiling' | 'left' | 'right';
+  interface FlowerPhoto extends Placement { src: string; quote?: string; author?: string; hue?: number }
+  interface FlowerSpec {
+    src: string; quote?: string; author?: string; hue: number;
+    w: number; h: number;                              // natural picture size (for the aspect ratio)
+    side: Side; at: number;                            // anchor: where the stem base is on the picture
+    anchored: boolean; origin?: Origin; rootAt?: number;
+  }
 
-  // One flower per entry. Each image should be a transparent PNG/WebP whose stem base sits at the
-  // bottom centre of the picture: that point is attached to the tip of the drawn stem.
-  // e.g. { src: './images/blue_flower.png', quote: '...', author: '...' }
+  // One flower per entry. Use transparent PNG/WebP pictures; `anchor` says where the stem base is,
+  // so pictures never need stretching or re-orienting (see Anchor and Placement above).
   const FLOWER_PHOTOS: FlowerPhoto[] = flowerPhotos;
 
-  // Where flowers root, cycling through this list in order.
+  // Where flowers without their own origin root, cycling through this list in order.
+  // A photo with an `anchor` roots at the matching edge instead (bottom -> ground, left -> left wall, ...).
   const ORIGIN_PLAN: Origin[] = ['ground', 'ceiling', 'ground', 'left', 'ground', 'right', 'ground', 'ceiling'];
-  const BLOOM_MIN = 64, BLOOM_MAX = 150;               // bloom box size in px (longest side of the picture)
+  const SIDE_ORIGIN: Record<Side, Origin> = { bottom: 'ground', top: 'ceiling', left: 'left', right: 'right' };
+  // The direction (degrees) a picture points once its stem leaves the anchored edge; used to turn it with the stem.
+  const FACING: Record<Side, number> = { bottom: -90, top: 90, left: 0, right: 180 };
+  const BLOOM_MIN = 64, BLOOM_MAX = 150;               // bloom size in px (the picture's longest side)
 
-  // Stand-ins, with quotes, until FLOWER_PHOTOS is filled in.
+  // Stand-ins, with quotes, shown only when FLOWER_PHOTOS is empty.
   const PLACEHOLDERS = [
     { hue: 340, quote: 'The earth laughs in flowers.', author: 'Ralph Waldo Emerson' },
     { hue: 285, quote: 'Nothing is so beautiful as Spring.', author: 'Gerard Manley Hopkins' },
@@ -535,13 +533,15 @@ export function initGrowingIcons(skySelector: string) {
   interface Leaf { el: SVGPathElement; at: number; x: number; y: number; angle: number }
   interface Flower {
     g: SVGGElement; stems: Stem[]; leaves: Leaf[]; bloom: SVGImageElement;
-    size: number; tilt: number; delay: number; duration: number; done: boolean;
+    size: number; ax: number; ay: number; facing: number;   // ax, ay: the stem base inside the picture, in px
+    tilt: number; delay: number; duration: number; done: boolean;
   }
 
   const garden = must<HTMLElement>('#garden');
   const replayBtn = must<HTMLButtonElement>('#replay');
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const TAU = Math.PI * 2;
+  let specs: FlowerSpec[] = [];
   let flowers: Flower[] = [];
   let raf = 0;
   let gardenWidth = 0;
@@ -561,7 +561,7 @@ export function initGrowingIcons(skySelector: string) {
     return el;
   }
 
-  /** Stand-in bloom (inline SVG). Its stem base is the bottom centre, like the real photos. */
+  /** Stand-in bloom (inline SVG, 100x100). Its stem base is the bottom centre, the default anchor. */
   function placeholderBloom(hue: number): string {
     let petals = '';
     for (let k = 0; k < 9; k++) petals += `<ellipse cx="50" cy="26" rx="10" ry="23" transform="rotate(${k * 40} 50 50)"/>`;
@@ -573,20 +573,45 @@ export function initGrowingIcons(skySelector: string) {
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
-  function flowerSpecs(): FlowerSpec[] {
-    if (FLOWER_PHOTOS.length) return FLOWER_PHOTOS.map((p, i) => ({ ...p, hue: p.hue ?? (i * 53 + 330) % 360 }));
-    return PLACEHOLDERS.map((p) => ({ src: placeholderBloom(p.hue), quote: p.quote, author: p.author, hue: p.hue }));
+  function loadImage(src: string): Promise<{ w: number; h: number } | null> {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve({ w: img.naturalWidth || 1, h: img.naturalHeight || 1 });
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
   }
-  const specs = flowerSpecs();
 
-  /** Where a stem leaves the edge, and the direction (radians) it first heads. k of count along that edge. */
-  function rootFor(o: Origin, k: number, count: number, W: number, H: number): Point & { theta: number } {
-    const f = clamp((k + 0.5 + rand(-0.25, 0.25)) / count, 0.06, 0.94);
+  /** Reads each picture's natural size (so nothing is stretched). A picture that fails to load becomes a placeholder. */
+  async function loadSpecs(): Promise<FlowerSpec[]> {
+    if (!FLOWER_PHOTOS.length) {
+      return PLACEHOLDERS.map((p): FlowerSpec => ({
+        src: placeholderBloom(p.hue), quote: p.quote, author: p.author, hue: p.hue,
+        w: 100, h: 100, side: 'bottom', at: 0.5, anchored: false,
+      }));
+    }
+    return Promise.all(FLOWER_PHOTOS.map(async (p, i): Promise<FlowerSpec> => {
+      const hue = p.hue ?? (i * 53 + 330) % 360;
+      const dims = await loadImage(p.src);
+      if (!dims) console.warn('landing.ts: could not load ' + p.src + ', showing a placeholder bloom instead');
+      return {
+        src: dims ? p.src : placeholderBloom(hue), quote: p.quote, author: p.author, hue,
+        w: dims ? dims.w : 100, h: dims ? dims.h : 100,
+        side: p.anchor?.side ?? 'bottom', at: clamp(p.anchor?.at ?? 0.5, 0, 1),
+        anchored: p.anchor !== undefined, origin: p.origin, rootAt: p.rootAt,
+      };
+    }));
+  }
+
+  /** Where a stem leaves its edge, and the direction (radians) it first heads. at overrides the automatic spacing. */
+  function rootFor(o: Origin, k: number, count: number, W: number, H: number, at?: number): Point & { theta: number } {
+    const f = at ?? clamp((k + 0.5 + rand(-0.25, 0.25)) / count, 0.06, 0.94);   // along the ground or ceiling
+    const g = at ?? 0.15 + 0.6 * f;                                              // along a wall, clear of the corners
     switch (o) {
       case 'ground':  return { x: W * f, y: H + 4, theta: -Math.PI / 2 };
       case 'ceiling': return { x: W * f, y: -4, theta: Math.PI / 2 };
-      case 'left':    return { x: -4, y: H * (0.15 + 0.6 * f), theta: 0 };
-      default:        return { x: W + 4, y: H * (0.15 + 0.6 * f), theta: Math.PI };
+      case 'left':    return { x: -4, y: H * g, theta: 0 };
+      default:        return { x: W + 4, y: H * g, theta: Math.PI };
     }
   }
 
@@ -649,12 +674,13 @@ export function initGrowingIcons(skySelector: string) {
     }
     const b = clamp((t - 0.5) / 0.5, 0, 1);                           // the bloom starts once the stem is half grown
     const sc = Math.max(0.001, b > 0 ? easeOutBack(b) : 0);
-    // The picture's bottom centre (its stem base) sits on the tip and turns to follow the stem.
+    // The picture's anchor point sits on the stem tip, and the picture turns so it points along the stem.
     f.bloom.setAttribute('transform',
-      `translate(${p.x} ${p.y}) rotate(${ang + 90 + f.tilt}) scale(${sc}) translate(${-f.size / 2} ${-f.size})`);
+      `translate(${p.x} ${p.y}) rotate(${ang - f.facing + f.tilt}) scale(${sc}) translate(${-f.ax} ${-f.ay})`);
   }
 
   function plant(animate: boolean): void {
+    if (!specs.length) return;                                        // pictures are still loading
     cancelAnimationFrame(raf);
     hideTip();
     garden.textContent = '';
@@ -665,16 +691,17 @@ export function initGrowingIcons(skySelector: string) {
     garden.appendChild(svg);
 
     const n = specs.length;
-    const plan: Origin[] = specs.map((_, i) => ORIGIN_PLAN[i % ORIGIN_PLAN.length]);
+    const plan: Origin[] = specs.map((s, i) =>
+      s.origin ?? (s.anchored ? SIDE_ORIGIN[s.side] : ORIGIN_PLAN[i % ORIGIN_PLAN.length]));
     const total: Record<Origin, number> = { ground: 0, ceiling: 0, left: 0, right: 0 };
     const seen: Record<Origin, number> = { ground: 0, ceiling: 0, left: 0, right: 0 };
-    plan.forEach((o) => { total[o]++; });
+    specs.forEach((s, i) => { if (s.rootAt === undefined) total[plan[i]]++; });   // flowers with a fixed spot don't take a slot
 
     flowers = [];
     specs.forEach((spec, i) => {
       const origin = plan[i];
       const size = clamp((W / n) * 0.6, BLOOM_MIN, BLOOM_MAX) * rand(0.85, 1.1);
-      const root = rootFor(origin, seen[origin]++, total[origin], W, H);
+      const root = rootFor(origin, spec.rootAt === undefined ? seen[origin]++ : 0, Math.max(1, total[origin]), W, H, spec.rootAt);
       const reach = origin === 'ground' ? H * rand(0.5, 0.8)
         : origin === 'ceiling' ? H * rand(0.35, 0.55)
         : clamp(W * rand(0.15, 0.3), 120, H * 0.5);
@@ -715,13 +742,24 @@ export function initGrowingIcons(skySelector: string) {
         return { el, at, x: p.x, y: p.y, angle: (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI + side * 55 };
       });
 
-      const bloom = svgEl('image', { width: size, height: size, preserveAspectRatio: 'xMidYMax meet', href: spec.src, class: 'bloom' });
+      // Size the picture from its own aspect ratio, then find the anchor point inside it.
+      const scale = size / Math.max(spec.w, spec.h);
+      const dw = spec.w * scale, dh = spec.h * scale;
+      const [ax, ay] = spec.side === 'bottom' ? [spec.at * dw, dh]
+        : spec.side === 'top' ? [spec.at * dw, 0]
+        : spec.side === 'left' ? [0, spec.at * dh]
+        : [dw, spec.at * dh];
+
+      const bloom = svgEl('image', { width: dw, height: dh, preserveAspectRatio: 'none', href: spec.src, class: 'bloom' });
       const target: TipTarget = { el: bloom, quote: spec.quote, author: spec.author, hue: spec.hue };
       bloom.addEventListener('pointerenter', () => showTip(target));
       bloom.addEventListener('pointerleave', hideTip);
       g.appendChild(bloom);
 
-      flowers.push({ g, stems, leaves, bloom, size, tilt: rand(-6, 6), delay: rand(0, 2400), duration: rand(3200, 5200), done: false });
+      flowers.push({
+        g, stems, leaves, bloom, size, ax, ay, facing: FACING[spec.side],
+        tilt: rand(-6, 6), delay: rand(0, 2400), duration: rand(3200, 5200), done: false,
+      });
     });
 
     const t0 = performance.now();
@@ -738,7 +776,7 @@ export function initGrowingIcons(skySelector: string) {
     tick(t0);
   }
 
-  plant(!reduced);
+  void loadSpecs().then((loaded) => { specs = loaded; plant(!reduced); });
   replayBtn.hidden = reduced;                                         // nothing to replay when motion is reduced
   replayBtn.addEventListener('click', () => plant(true));             // fresh arrangement, growing again
   let resizeTimer = 0;
@@ -757,7 +795,7 @@ export function initGrowingIcons(skySelector: string) {
   //    a toss after a drag is released.
   // ======================================================================
   function drift(it: Floater, throwTo?: Point): void {
-    if (!sky || it.dragging) return;
+    if (it.dragging) return;
     const W = sky.clientWidth, H = sky.clientHeight;
     const nx = throwTo ? throwTo.x : rand(0, Math.max(0, W - it.w));
     const ny = throwTo ? throwTo.y : rand(0, Math.max(0, H - it.h));

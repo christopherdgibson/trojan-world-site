@@ -1,7 +1,9 @@
 import { initFloatingIcons } from "./landing-float";
+import { initGrowingIconsV1 } from "./landing-grow-v1";
 import { initGrowingIcons } from "./landing-grow";
 
 initFloatingIcons('#sky');
+initGrowingIconsV1('#sky-grow-v1');
 initGrowingIcons('#sky-grow');
 initThemeToggle('data-theme-toggle', 'data-theme');
 

@@ -17,7 +17,7 @@ interface DocumentEventMap {
   'interests:change': CustomEvent<string[]>;
 }
 
-export function initGrowingIcons(skySelector: string) {
+export function initGrowingIcons(skySelector: string, base: string) {
   // ======================================================================
   // TYPES
   // ======================================================================
@@ -26,7 +26,11 @@ export function initGrowingIcons(skySelector: string) {
   interface Layer { scale: number; blur: number; opacity: number; speed: number; z: number }
 
   /** What the hover bubble can show: a quote with its author, or plain text. */
-  interface Bubble { text?: string; quote?: string; author?: string }
+  /** Where the hover bubble's tail points on a picture: 0..1 of the picture as drawn ((0,0) top-left, (1,1) bottom-right). */
+  interface TailAt { x?: number; y?: number }
+  type CurlDirection = 'cw' | 'ccw';
+
+  interface Bubble { text?: string; quote?: string; author?: string; tailAt?: TailAt }
 
   interface InterestInput extends Bubble { label: string; layer?: LayerName }
   type Side = 'bottom' | 'top' | 'left' | 'right';
@@ -67,13 +71,19 @@ export function initGrowingIcons(skySelector: string) {
     w: number; h: number;          // measured size, used for bounds
     anim: Animation | null;        // current drift animation
     hover: boolean;
+    curl: CurlDirection;
+    curlAmount: number;
     dragging: boolean;
+    point?: () => Point | null;    // tail target (floating pictures with tailAt)
   }
 
   interface SignupPayload { email: string; interests: string[] }
 
   /** Anything the hover bubble can point at: a floating word or a bloom. */
-  interface TipTarget { el: Element; quote?: string; author?: string; text?: string; hue?: number }
+  interface TipTarget {
+    el: Element; quote?: string; author?: string; text?: string; hue?: number; curl: CurlDirection; curlAmount: number;
+    point?: () => Point | null;     // where the tail should point, in viewport px; default is the near edge of el
+  }
 
   // ======================================================================
   // 1. CONFIG
@@ -123,6 +133,7 @@ export function initGrowingIcons(skySelector: string) {
   // Add `anchor` / `origin` / `rootAt` to any entry (see Anchor and Placement above), e.g.
   //   { src: 'tulip', ...quotes.wilde, anchor: { side: 'bottom', at: 0.2 } }   stem at the lower left, grows from the ground
   //   { src: 'iris',  ...quotes.muse,  anchor: { side: 'left', at: 0.4 }, rootAt: 0.5 }   drawn sideways; left wall, halfway down
+  //   tailAt: { x: 0.5, y: 0.4 }   where the hover bubble's tail points on the picture (default: the middle, 0.5 0.5)
   const photos: ImageInput[] = [
     {src: 'blue-flower-pruned', ...quotes['promise'], anchor: { side: 'bottom', at: 0.5 }, origin: 'ground', layer: 'front'},
     {src: 'kidney-flower-1-pruned', ...quotes['deadlines'], anchor: { side: 'bottom', at: 0.5 }, origin: 'ceiling'},
@@ -132,7 +143,7 @@ export function initGrowingIcons(skySelector: string) {
 
   const randomLayer = (first: LayerName, second: LayerName, firstShare = MID_SHARE) => Math.random() < firstShare ? first : second;
 
-  const base = '';   // '' gives /images/...; use '.' for ./images/... (needed when opening the file straight from disk)
+  //const base = '/trojan-world-site/';   // '' gives /images/...; use '.' for ./images/... (needed when opening the file straight from disk)
 
   const flowerPhotos: ImageSource[] = photos.map((p): ImageSource => {
     const layer = p.quote ? randomLayer('front', 'mid') : 'back';
@@ -283,43 +294,80 @@ export function initGrowingIcons(skySelector: string) {
     }
   });
 
-  // ---- Hover bubble: a quote with its author, or plain text -------------
+  // ---- Hover bubble: a quote with its author (or plain text), with a tail that can reach into the picture
+  const TAIL_CURL = 'cw';
+  const TAIL_AMOUNT = 0.55;
   const tip = document.createElement('div');
   tip.className = 'float-caption';
   tip.setAttribute('role', 'tooltip');
+  const tipBody = document.createElement('div');
+  const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+    const tail = document.createElementNS(SVG_NAMESPACE, 'svg');
+    tail.setAttribute('class', 'float-caption-tail');
+    const tailPath = document.createElementNS(SVG_NAMESPACE, 'path');
+    tail.appendChild(tailPath);
+    tip.append(tipBody, tail);
+    function drawTail(x0: number , y0: number, x1: number, y1: number, curl: CurlDirection, amount: number) {
+        const len = Math.max(10, Math.hypot(x1 - x0, y1 - y0));
+        const ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+        const sign = curl === 'cw' ? 1 : -1;
+        const nx = sign * uy, ny = -sign * ux;
+        const k = clamp(amount, 0, 1) * len * 0.45;
+        const sx = x0 - ux * 1.5, sy = y0 - uy * 1.5;
+        const w = 7;
+        const f = (n: number) => n.toFixed(1);
+        const ctrl = (bx: number, by: number) => [
+            `${f(bx + (x1 - bx) * 0.35 + nx * k * 0.9)} ${f(by + (y1 - by) * 0.35 + ny * k * 0.9)}`,
+            `${f(bx + (x1 - bx) * 0.75 + nx * k * 1.4)} ${f(by + (y1 - by) * 0.75 + ny * k * 1.4)}`,
+        ];
+        const b1x = sx - uy * w, b1y = sy + ux * w, b2x = sx + uy * w, b2y = sy - ux * w;
+        const [a1, a2] = ctrl(b1x, b1y), [c1, c2] = ctrl(b2x, b2y);
+        tailPath.setAttribute('d', `M${f(b1x)} ${f(b1y)} C${a1},${a2},${f(x1)} ${f(y1)} C${c2},${c1},${f(b2x)} ${f(b2y)} Z`);
+    }
+
   document.body.appendChild(tip);
 
   function showTip(it: TipTarget): void {
     if (!it.quote && !it.text) return;
-    tip.textContent = '';
+    tipBody.textContent = '';
     if (it.quote) {
       const q = document.createElement('span');
       q.className = 'float-caption-quote';
       q.textContent = '\u201C' + it.quote + '\u201D';
-      tip.appendChild(q);
+      tipBody.appendChild(q);
       if (it.author) {
         const a = document.createElement('span');
         a.className = 'float-caption-author';
         a.textContent = '\u2014 ' + it.author;
-        tip.appendChild(a);
+        tipBody.appendChild(a);
       }
     } else {
-      tip.textContent = it.text ?? '';
+      tipBody.textContent = it.text ?? '';
     }
     tip.classList.toggle('quote', !!it.quote);
     tip.style.setProperty('--hue', String(it.hue ?? 250));
     tip.classList.add('show');
 
+    // The bubble sits above (or below) the target's box...
     const r = it.el.getBoundingClientRect();
     const t = tip.getBoundingClientRect();
     const gap = 12, margin = 8;
     const above = r.top - t.height - gap > margin;   // flip below if there is no room above
     const left = clamp(r.left + r.width / 2 - t.width / 2, margin, window.innerWidth - t.width - margin);
     const top = above ? r.top - t.height - gap : r.bottom + gap;
-    tip.classList.toggle('above', above);
-    tip.classList.toggle('below', !above);
-    tip.style.setProperty('--ax', clamp(r.left + r.width / 2 - left, 16, t.width - 16) + 'px');
     tip.style.transform = 'translate(' + left + 'px,' + top + 'px)';
+
+    // ...and the tail runs from the bubble's near edge to the target point.
+    const target = it.point?.() ?? { x: r.left + r.width / 2, y: above ? r.top : r.bottom };
+    const ax = clamp(target.x, left + 18, left + t.width - 18);
+    const ay = above ? top + t.height : top;
+      drawTail(ax - left, ay - top, target.x - left, target.y - top, it.curl ?? TAIL_CURL, it.curlAmount ?? TAIL_AMOUNT);
+
+    // const dx = target.x - ax, dy = target.y - ay;
+    // tail.style.left = ax - left + 'px';
+    // tail.style.top = ay - top + 'px';
+    // tail.style.width = Math.max(10, Math.hypot(dx, dy)) + 'px';
+    // tail.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
   }
   const hideTip = (): void => tip.classList.remove('show');
 
@@ -473,6 +521,15 @@ export function initGrowingIcons(skySelector: string) {
       hover: false,
       dragging: false,
     };
+    if (s.kind === 'image' && s.tailAt) {
+      const fx = s.tailAt.x ?? 0.5, fy = s.tailAt.y ?? 0.5;
+      it.curl = s.tailAt.curl;
+      it.curlAmount = s.tailAt.amount;
+      it.point = () => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left + fx * r.width, y: r.top + fy * r.height };
+      };
+    }
     if (it.label) floaters.set(it.label, it);
     items.push(it);
     attach(it);
@@ -499,11 +556,13 @@ export function initGrowingIcons(skySelector: string) {
   // 5. GARDEN: stems draw themselves out of the ground, ceiling or walls.
   //    The bloom rides the tip, unfurling as it grows, and shows a quote on hover.
   // ======================================================================
-  interface FlowerPhoto extends Placement { src: string; quote?: string; author?: string; hue?: number }
+  interface FlowerPhoto extends Placement { src: string; quote?: string; author?: string; hue?: number; tailAt?: TailAt }
   interface FlowerSpec {
     src: string; quote?: string; author?: string; hue: number;
     w: number; h: number;                              // natural picture size (for the aspect ratio)
     side: Side; at: number;                            // anchor: where the stem base is on the picture
+    tailX: number; tailY: number;                      // where the bubble's tail points (0..1 of the picture)
+    curl: CurlDirection, curlAmount: number;
     anchored: boolean; origin?: Origin; rootAt?: number;
   }
 
@@ -518,6 +577,8 @@ export function initGrowingIcons(skySelector: string) {
   // The direction (degrees) a picture points once its stem leaves the anchored edge; used to turn it with the stem.
   const FACING: Record<Side, number> = { bottom: -90, top: 90, left: 0, right: 180 };
   const BLOOM_MIN = 64, BLOOM_MAX = 150;               // bloom size in px (the picture's longest side)
+  // true draws each picture's real box (dashed), its stem anchor (red) and its tail target (blue)
+  const DEBUG_ANCHORS = false;
 
   // Stand-ins, with quotes, shown only when FLOWER_PHOTOS is empty.
   const PLACEHOLDERS = [
@@ -532,7 +593,7 @@ export function initGrowingIcons(skySelector: string) {
   interface Stem { el: SVGPathElement; len: number }
   interface Leaf { el: SVGPathElement; at: number; x: number; y: number; angle: number }
   interface Flower {
-    g: SVGGElement; stems: Stem[]; leaves: Leaf[]; bloom: SVGImageElement;
+    g: SVGGElement; stems: Stem[]; leaves: Leaf[]; bloom: SVGGElement;
     size: number; ax: number; ay: number; facing: number;   // ax, ay: the stem base inside the picture, in px
     tilt: number; delay: number; duration: number; done: boolean;
   }
@@ -585,9 +646,9 @@ export function initGrowingIcons(skySelector: string) {
   /** Reads each picture's natural size (so nothing is stretched). A picture that fails to load becomes a placeholder. */
   async function loadSpecs(): Promise<FlowerSpec[]> {
     if (!FLOWER_PHOTOS.length) {
-      return PLACEHOLDERS.map((p): FlowerSpec => ({
-        src: placeholderBloom(p.hue), quote: p.quote, author: p.author, hue: p.hue,
-        w: 100, h: 100, side: 'bottom', at: 0.5, anchored: false,
+      return PLACEHOLDERS.map((p, i) => ({
+          src: placeholderBloom(p.hue), quote: p.quote, author: p.author, hue: p.hue,
+          w: 100, h: 100, side: 'bottom', at: 0.5, tailX: 0.5, tailY: 0.5, curl: i % 2 ? 'ccw' : 'cw', anchored: false,
       }));
     }
     return Promise.all(FLOWER_PHOTOS.map(async (p, i): Promise<FlowerSpec> => {
@@ -598,6 +659,8 @@ export function initGrowingIcons(skySelector: string) {
         src: dims ? p.src : placeholderBloom(hue), quote: p.quote, author: p.author, hue,
         w: dims ? dims.w : 100, h: dims ? dims.h : 100,
         side: p.anchor?.side ?? 'bottom', at: clamp(p.anchor?.at ?? 0.5, 0, 1),
+        tailX: clamp(p.tailAt?.x ?? 0.5, 0, 1), tailY: clamp(p.tailAt?.y ?? 0.5, 0, 1),
+        curl: p.tailAt?.curl, curlAmount: p.tailAt?.amount,
         anchored: p.anchor !== undefined, origin: p.origin, rootAt: p.rootAt,
       };
     }));
@@ -750,10 +813,25 @@ export function initGrowingIcons(skySelector: string) {
         : spec.side === 'left' ? [0, spec.at * dh]
         : [dw, spec.at * dh];
 
-      const bloom = svgEl('image', { width: dw, height: dh, preserveAspectRatio: 'none', href: spec.src, class: 'bloom' });
-      const target: TipTarget = { el: bloom, quote: spec.quote, author: spec.author, hue: spec.hue };
-      bloom.addEventListener('pointerenter', () => showTip(target));
-      bloom.addEventListener('pointerleave', hideTip);
+      const bloom = svgEl('g');                                       // carries the grow transform
+      const img = svgEl('image', { width: dw, height: dh, preserveAspectRatio: 'none', href: spec.src, class: 'bloom' });
+      bloom.appendChild(img);
+      const target: TipTarget = {
+        el: img, quote: spec.quote, author: spec.author, hue: spec.hue, curl: spec.curl, curlAmount: spec.curlAmount,
+        point: () => {                                                // tail target, found through the live transforms
+          const m = img.getScreenCTM();                               // so rotation, sway and scale are all accounted for
+          if (!m) return null;
+          const pt = new DOMPoint(spec.tailX * dw, spec.tailY * dh).matrixTransform(m);
+          return { x: pt.x, y: pt.y };
+        },
+      };
+      img.addEventListener('pointerenter', () => showTip(target));
+      img.addEventListener('pointerleave', hideTip);
+      if (DEBUG_ANCHORS) {
+        bloom.appendChild(svgEl('rect', { width: dw, height: dh, fill: 'none', stroke: '#e11d48', 'stroke-dasharray': '4 3' }));
+        bloom.appendChild(svgEl('circle', { cx: ax, cy: ay, r: 3.5, fill: '#e11d48' }));
+        bloom.appendChild(svgEl('circle', { cx: spec.tailX * dw, cy: spec.tailY * dh, r: 3.5, fill: '#2563eb' }));
+      }
       g.appendChild(bloom);
 
       flowers.push({

@@ -55,6 +55,7 @@
   background-size: 0 100%;
   transition: background-size .45s ease;
 }
+.float-face:hover {cursor: pointer;}
 .float.selected .float-face { background-size: 100% 100%; }
 .float:focus-visible .float-face { outline: 2px solid var(--accent); outline-offset: 4px; }
 .float-face::after {                   /* expanding ring played whenever a word is toggled */
@@ -82,13 +83,14 @@
 .float-caption.show { opacity: 1; }
 .float-caption-quote { display: block; font: italic 1rem/1.45 Georgia, "Times New Roman", serif; }
 .float-caption-author { display: block; margin-top: 8px; font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; opacity: .7; }
-.float-caption::after {
-  content: ""; position: absolute; left: var(--ax, 50%);
-  width: 12px; height: 12px; background: inherit;
-  transform: translateX(-50%) rotate(45deg);
-}
-.float-caption.above::after { bottom: -6px; }
-.float-caption.below::after { top: -6px; }
+/* stretches from the bubble's edge to the target point */
+/* .float-caption-tail {
+  position: absolute; height: 14px; margin-top: -7px; transform-origin: 0 50%;
+  background: var(--fg); pointer-events: none;
+  clip-path: polygon(0 0, 60% 42%, 100% 50%, 60% 58%, 0 100%);
+} */
+.float-caption-tail { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.float-caption-tail path { fill: var(--fg); }   /* the curled, tapered tail is drawn in JS */
 
 /* ---------- Page content ---------- */
 .ground-inner { position: relative; z-index: 1; max-width: 640px; margin: 0 auto; padding: 0 24px 64px; text-align: center; }
@@ -117,7 +119,7 @@
   font-weight: 600; font-size: .95rem; transition: background-color .2s, color .2s;
 }
 .interest-chip input:checked + span { background: hsl(var(--hue) 65% 42%); color: #fff; }
-.interest-chip input:checked + span::before { content: "\2713\00a0"; }
+/* .interest-chip input:checked + span::before { content: "\2713\00a0"; } */
 .interest-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .signup { display: flex; gap: 8px; max-width: 460px; margin: 0 auto; }

@@ -17,7 +17,7 @@ interface DocumentEventMap {
   'interests:change': CustomEvent<string[]>;
 }
 
-export function initGrowingIconsV1(skySelector: string) {
+export function initGrowingIconsV1(skySelector: string, base: string) {
   // ======================================================================
   // TYPES
   // ======================================================================
@@ -132,8 +132,6 @@ export function initGrowingIconsV1(skySelector: string) {
     ];
 
     const randomLayer = (first: LayerName, second: LayerName, firstShare = MID_SHARE) => Math.random() < firstShare ? first : second;
-
-    const base = '';
 
     const flowerPhotos: ImageSource[] = photos.map(p => {
         const layer = p.quote ? randomLayer('front', 'mid') : 'back';

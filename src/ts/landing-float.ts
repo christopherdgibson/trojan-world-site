@@ -17,7 +17,7 @@ interface DocumentEventMap {
   'interests:change': CustomEvent<string[]>;
 }
 
-export function initFloatingIcons(skyId: string) {
+export function initFloatingIcons(skyId: string, base: string) {
   // ======================================================================
   // TYPES
   // ======================================================================
@@ -156,9 +156,6 @@ export function initFloatingIcons(skyId: string) {
   ];
 
   const randomLayer = (first: LayerName, second: LayerName, firstShare = MID_SHARE) => Math.random() < firstShare ? first : second;
-  // const base = import.meta.env.BASE_URL;
-  // const base = '/trojan-world-site-site/';
-  const base = '';
 
   const photoTiles: Array<ImageSource> = photos.map(p => {
     const layer = p.quote ? randomLayer('front', 'mid') : 'back';

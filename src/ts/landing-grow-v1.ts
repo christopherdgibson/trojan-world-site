@@ -114,8 +114,8 @@ export function initGrowingIconsV1(skySelector: string) {
     }
 
     const photos: ImageInput[] = [
-        {src: 'blue-flower-pruned', ...quotes['promise'], layer: 'front'},
-        {src: 'kidney-flower-1-pruned', ...quotes['deadlines']}
+        // {src: 'blue-flower-pruned', ...quotes['promise'], layer: 'front'},
+        // {src: 'kidney-flower-1-pruned', ...quotes['deadlines']}
         // {src: 'aqua-flower', ...quotes['muse'], layer: 'front'},
         // {src: 'blue_flower', ...quotes['promise'], layer: 'front'},
         // {src: 'butcher-flower_1', ...quotes['perfection'], layer: 'front'},

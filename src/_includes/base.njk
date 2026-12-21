@@ -18,14 +18,13 @@
             content="width=device-width, initial-scale=1.0"
         />
         <title id="title-placeholder">A-muse - Home</title>
-
-        <link rel="stylesheet" href="/css/style.css" />
+        <link rel="stylesheet" href={{ "/css/style.css" | url }} />
         {% if currentPath == growingPath or currentPath == homePath %}
-            <link rel="stylesheet" href="/css/styles-landing-grow.css" />
+            <link rel="stylesheet" href={{ "/css/styles-landing-grow.css" | url }} />
         {% elif currentPath == floatingPath %}
-            <link rel="stylesheet" href="/css/styles-landing-float.css" />
+            <link rel="stylesheet" href={{ "/css/styles-landing-float.css" | url }} />
         {% endif %}
-        <link rel="icon" type="image/x-icon" href="/images/favicon.ico" />
+        <link rel="icon" type="image/x-icon" href={{ "/images/favicon.ico" | url }} />
 
         <script>
             (function () {
@@ -125,5 +124,5 @@
                 {# <span><a href="mailto:hello@example.com">Mail</a></span> #}
         </footer>
     </body>
-    <script type="module" src="/js/main.js"></script>
+    <script type="module" src={{ "/js/main.js" | url }}></script>
 </html>

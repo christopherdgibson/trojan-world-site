@@ -1,5 +1,7 @@
 import esbuild from "esbuild";
 
+const pathPrefix = process.env.PATH_PREFIX || "/trojan-world-books/";
+
 export default function (eleventyConfig) {
   eleventyConfig.addPassthroughCopy("src/css");
   eleventyConfig.addPassthroughCopy("src/images");
@@ -24,6 +26,7 @@ export default function (eleventyConfig) {
   });
 
   return {
+    pathPrefix,
     dir: {
       input: "src",
       output: "_site",

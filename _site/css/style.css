@@ -1,0 +1,100 @@
+/* @import url('./styles-landing-float.css');
+@import url('./styles-landing-grow.css');
+@import url('./styles-segmented-control.css'); */
+@import url('./styles-nav.css');
+
+@font-face {
+  font-family: "Cedarville Cursive"; font-display: swap;
+  src: url("fonts/cedarville-cursive-latin-400-normal.woff2") format("woff2");   /* SIL OFL 1.1 */
+}
+
+:root {
+  --bg: #f7f6f2;
+  --fg: #1d1c1a;
+  --ink:#1B1522;
+  --muted: #6b6860;
+  --accent: #4f46e5;
+  --accent-fg: #fff;
+  --surface: #fff;
+  --line: rgba(0, 0, 0, 0.18);
+  --rule:#CFCCD8;
+
+  /* --submenu-bg: transparent; */
+
+  --error: #b42318;
+  --glow: 0.38;
+  --shadow: 0 10px 30px rgba(30, 20, 60, 0.18);
+  --font-hand: "Cedarville Cursive", "Segoe Script", "Bradley Hand", "Snell Roundhand", cursive;
+
+  --serif:"Instrument Serif",Georgia,serif;
+  --gutter:clamp(1.25rem,5vw,4rem);
+  --max-width: 960px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131217;
+    --fg: #f1efe9;
+    --ink:#EEEAF4;
+    --muted: #9a97a0;
+    --accent: #8b85ff;
+    --accent-fg: #14121f;
+    --surface: #1e1d24;
+    --line: rgba(255, 255, 255, 0.2);
+    --rule:#35303F;
+
+    --error: #ff8a80;
+    --glow: 0.3;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131217;
+  --fg: #f1efe9;
+  --ink:#EEEAF4;
+  --muted: #9a97a0;
+  --accent: #8b85ff;
+  --accent-fg: #14121f;
+  --surface: #1e1d24;
+  --line: rgba(255, 255, 255, 0.2);
+  --rule:#35303F;
+
+  --error: #ff8a80;
+  --glow: 0.3;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  height: 100%;
+}
+body {
+  position: relative;
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    Helvetica,
+    Arial,
+    sans-serif;
+  overflow-x: hidden;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -1,0 +1,783 @@
+/**
+ * landing.ts: floating, draggable interest words + newsletter signup.
+ *
+ * Compile:  tsc landing.ts --target es2021 --lib es2021,dom,dom.iterable --strict
+ * Load:     <script src="landing.js" defer></script>
+ *           (a plain script rather than a module, so it also works from file:// without a server)
+ *
+ * Bundler with isolatedModules? Add `export {}` and move DocumentEventMap into `declare global { ... }`.
+ *
+ * Expected markup:
+ *   .backdrop (with three child blobs), #sky (floating words), #garden (flowers), #replay (button), #interestCount, #interestList,
+ *   #signupStatus, and form#signup containing #email, input[name="hp_field"] and a <button>.
+ */
+
+// Lets document.addEventListener('interests:change', e => e.detail) be typed as string[].
+interface DocumentEventMap {
+  'interests:change': CustomEvent<string[]>;
+}
+
+export function initGrowingIcons(skySelector: string) {
+  // ======================================================================
+  // TYPES
+  // ======================================================================
+  type LayerName = 'front' | 'mid' | 'back';
+
+  interface Layer { scale: number; blur: number; opacity: number; speed: number; z: number }
+
+  /** What the hover bubble can show: a quote with its author, or plain text. */
+  interface Bubble { text?: string; quote?: string; author?: string }
+
+  interface InterestInput extends Bubble { label: string; layer?: LayerName }
+  interface ImageInput extends Bubble { src: string; layer?: LayerName }
+
+  interface Interest extends InterestInput { kind: 'interest'; hue: number }
+  interface ImageSource extends ImageInput { kind: 'image' }
+  type Source = Interest | ImageSource;
+  type Placed = Source & { layer: LayerName };   // layer resolved: pinned, or randomly mid/back
+
+  interface Point { x: number; y: number }
+
+  interface Floater {
+    el: HTMLDivElement;
+    label: string | null;          // set for interest words only
+    hue?: number;
+    quote?: string;
+    author?: string;
+    text?: string;
+    speed: number;                 // drift speed, px/s
+    x: number; y: number;          // current position within the sky
+    w: number; h: number;          // measured size, used for bounds
+    anim: Animation | null;        // current drift animation
+    hover: boolean;
+    dragging: boolean;
+  }
+
+  interface SignupPayload { email: string; interests: string[] }
+
+  /** Anything the hover bubble can point at: a floating word or a bloom. */
+  interface TipTarget { el: Element; quote?: string; author?: string; text?: string; hue?: number }
+
+  // ======================================================================
+  // 1. CONFIG
+  // ======================================================================
+  // Where the signup form POSTs JSON { email, interests }.
+  // Leave empty for demo mode: nothing is sent, the payload is logged to the console.
+  const SIGNUP_ENDPOINT: string = '';
+
+  // Depth layers. scale = size multiplier, blur = px, speed = drift px/s, z = stacking.
+  const LAYERS: Record<LayerName, Layer> = {
+    front: { scale: 1.4, blur: 0, opacity: 1,    speed: 40, z: 30 },
+    mid:   { scale: 1,   blur: 0, opacity: 0.95, speed: 26, z: 20 },
+    back:  { scale: 0.6, blur: 0.6, opacity: 0.75, speed: 14, z: 10 },
+  };
+  const MID_SHARE = 0.4;   // of items with no pinned layer, this fraction goes to "mid", the rest to "back"
+  const COVERAGE = 0.3;    // fraction of the sky the floaters may cover
+  const MIN_SIZE = 40;
+  const MAX_SIZE = 260;
+
+  // ======================================================================
+  // 2. CONTENT
+  //    INTEREST_DATA is the single source of truth for the floating words,
+  //    the checkbox list and the hover bubbles. The quotes are well-known
+  //    attributions: verify them, or swap in your own.
+  // ======================================================================
+//   const INTEREST_DATA: InterestInput[] = [
+//     { label: 'Design',      layer: 'front', quote: 'Design is not just what it looks like and feels like. Design is how it works.', author: 'Steve Jobs' },
+//     { label: 'Music',       layer: 'front', quote: 'Without music, life would be a mistake.', author: 'Friedrich Nietzsche' },
+//     { label: 'Travel',      layer: 'mid',   quote: 'A journey of a thousand miles begins with a single step.', author: 'Lao Tzu' },
+//     { label: 'Coding',      layer: 'mid',   quote: 'Programs must be written for people to read, and only incidentally for machines to execute.', author: 'Harold Abelson' },
+//     { label: 'Photography', quote: 'You don’t take a photograph, you make it.', author: 'Ansel Adams' },
+//     { label: 'Cooking',     quote: 'The only real stumbling block is fear of failure.', author: 'Julia Child' },
+//     { label: 'Reading',     quote: 'A book must be the axe for the frozen sea within us.', author: 'Franz Kafka' },
+//     { label: 'Fitness',     quote: 'It is exercise alone that supports the spirits, and keeps the mind in vigor.', author: 'Cicero' },
+//   ];
+
+  const INTEREST_DATA: InterestInput[] = [
+    { label: 'Workshops',      layer: 'front' },
+    { label: 'Lunchtime',       layer: 'front' },
+    { label: 'Co-working',      layer: 'mid' },
+    { label: 'Gallery',      layer: 'mid' },
+    ];
+  const INTERESTS: Interest[] = INTEREST_DATA.map((o, i): Interest => ({
+    ...o, kind: 'interest', hue: (i * 37 + 215) % 360,
+  }));
+
+  const quotes = {
+        muse: {quote: "The Muse invoked, sit down to write; blot out, correct, insert, refine, enlarge, diminish, interline.", author: "Jonathan Swift"},
+        promise: {quote: "The most glorious moments in your life are not the so-called days of success, but rather those days when out of dejection and despair you feel rise in you a challenge to life, and the promise of future accomplishments.", author: "Gustave Flaubert"},
+        perfection: {quote: "Perfection is attained by slow degrees; it requires the hand of time.", author: "Voltaire"},
+        austen: {quote: "Oh! do not attack me with your watch. A watch is always too fast or too slow. I cannot be dictated to by a watch.", author: "Jane Austen"},
+        deadlines: {quote: "I love deadlines. I like the whooshing sound they make as they fly by.", author: "Douglas Adams"},
+        wilde: {quote: "To love oneself is the beginning of a lifelong romance.", author: "Oscar Wilde"},
+        book: {quote: 'A book must be the axe for the frozen sea within us.', author: 'Franz Kafka'}
+    }
+
+    const photos: ImageInput[] = [
+        {src: 'blue-flower-pruned', ...quotes['promise'], layer: 'front'},
+        {src: 'kidney-flower-1-pruned', ...quotes['deadlines']}
+        // {src: 'aqua-flower', ...quotes['muse'], layer: 'front'},
+        // {src: 'blue_flower', ...quotes['promise'], layer: 'front'},
+        // {src: 'butcher-flower_1', ...quotes['perfection'], layer: 'front'},
+        // {src: 'butcher-flower_2'},
+        // {src: 'kidney-flower_1', ...quotes['deadlines']},
+        // {src: 'kidney-flower_2'},
+        // {src: 'kiwi-flower', ...quotes['wilde']},
+        // {src: 'pink-flower'},
+        // {src: 'pomegranate-flower', ...quotes['book']},
+        // {src: 'red-back-flower'},
+        // {src: 'red-flower_1'},
+        // {src: 'red-flower_2'},
+        // {src: 'waving-flower', ...quotes['austen']},
+    ];
+
+    const randomLayer = (first: LayerName, second: LayerName, firstShare = MID_SHARE) => Math.random() < firstShare ? first : second;
+
+    const base = '';
+
+    const flowerPhotos: ImageSource[] = photos.map(p => {
+        const layer = p.quote ? randomLayer('front', 'mid') : 'back';
+        return {
+            kind: 'image',
+            src: `${base}/images/${p.src}.png`,
+            quote: p.quote,
+            author: p.author,
+            layer: layer
+        }
+    });
+  
+
+  // Optional extra floating images (not selectable), e.g. { src: './images/leaf.png', text: 'A leaf', layer: 'back' }
+//   const photos: ImageInput[] = [];
+  const photoSources: ImageSource[] = photos.map((p): ImageSource => ({ ...p, kind: 'image' }));
+
+//   const sources: Placed[] = [...INTERESTS, ...photoTiles].map((s): Placed => ({
+  const sources: Placed[] = [...INTERESTS].map((s): Placed => ({
+    ...s,
+    layer: s.layer ?? randomLayer('mid', 'back'),
+  }));
+
+  // ======================================================================
+  // 3. SETUP
+  // ======================================================================
+  const rand = (a: number, b: number): number => a + Math.random() * (b - a);
+  const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function must<T extends Element>(selector: string): T {
+    const el = document.querySelector<T>(selector);
+    if (!el) throw new Error('landing.ts: missing element ' + selector);
+    return el;
+  }
+
+  const sky = document.querySelector(skySelector);
+  if (!sky) return;
+  const countEl = must<HTMLElement>('#interestCount');
+  const listEl = must<HTMLElement>('#interestList');
+  const backdrop = must<HTMLElement>('.backdrop');
+
+  const items: Floater[] = [];
+  const count = sources.length;
+  const areaSum = sources.reduce((a, s) => a + LAYERS[s.layer].scale ** 2, 0) || 1;
+  const baseSize = Math.min(Math.sqrt((sky.clientWidth * sky.clientHeight * COVERAGE) / areaSum), sky.clientHeight * 0.4);
+
+  // ---- Interest selection: one Set, three views kept in sync -------------
+  const selected = new Set<string>();
+  const floaters = new Map<string, Floater>();
+  const checkboxes = new Map<string, HTMLInputElement>();
+  const hueOf = new Map<string, number>();
+
+  function pulse(el: HTMLElement): void {
+    el.classList.remove('pulse');
+    void el.offsetWidth;               // force reflow so the animation restarts
+    el.classList.add('pulse');
+  }
+
+  /** Background blobs take the colors of the last three selections. */
+  function updateGlow(): void {
+    const h = [...selected].map((l) => hueOf.get(l) ?? 0).slice(-3);
+    ['--g1', '--g2', '--g3'].forEach((prop, i) => {
+      if (h.length === 0) { backdrop.style.removeProperty(prop); return; }
+      const hue = [h[0], h[1] ?? h[0] + 40, h[2] ?? h[0] - 40][i];
+      backdrop.style.setProperty(prop, 'hsl(' + (((hue % 360) + 360) % 360) + ' 80% 62%)');
+    });
+  }
+
+  function setInterest(label: string, on: boolean): void {
+    if (on === selected.has(label)) return;          // already in that state; also stops sync loops
+    if (on) selected.add(label); else selected.delete(label);
+
+    const box = checkboxes.get(label);
+    if (box) box.checked = on;
+
+    const f = floaters.get(label);
+    if (f) {
+      f.el.classList.toggle('selected', on);
+      f.el.setAttribute('aria-pressed', String(on));
+      pulse(f.el);
+    }
+
+    countEl.textContent = selected.size ? selected.size + ' selected' : 'None selected yet';
+    updateGlow();
+    document.dispatchEvent(new CustomEvent<string[]>('interests:change', { detail: [...selected] }));
+  }
+
+  INTERESTS.forEach((o) => {
+    hueOf.set(o.label, o.hue);
+    const chip = document.createElement('label');
+    chip.className = 'interest-chip';
+    chip.style.setProperty('--hue', String(o.hue));
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = o.label;
+    input.addEventListener('change', () => setInterest(o.label, input.checked));
+    const text = document.createElement('span');
+    text.textContent = o.label;
+    chip.append(input, text);
+    listEl.appendChild(chip);
+    checkboxes.set(o.label, input);
+  });
+
+  // ---- Newsletter signup -------------------------------------------------
+  const form = must<HTMLFormElement>('#signup');
+  const emailInput = must<HTMLInputElement>('#email');
+  const honeypot = must<HTMLInputElement>('input[name="hp_field"]');
+  const submitBtn = must<HTMLButtonElement>('#signup button');
+  const statusEl = must<HTMLElement>('#signupStatus');
+
+  function setStatus(msg: string, isError = false): void {
+    statusEl.textContent = msg;
+    statusEl.classList.toggle('error', isError);
+  }
+
+  function succeed(interests: string[]): void {
+    const names = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(interests);
+    setStatus(interests.length
+      ? 'You’re on the list! We’ll send updates on ' + names + '.'
+      : 'You’re on the list! We’ll send you a bit of everything.');
+    emailInput.disabled = true;
+    submitBtn.textContent = 'Subscribed \u2713';
+    submitBtn.disabled = true;
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (honeypot.value) { succeed([]); return; }      // bots fill hidden fields; pretend it worked
+    if (!emailInput.checkValidity()) {
+      setStatus('Please enter a valid email address.', true);
+      emailInput.focus();
+      return;
+    }
+    const payload: SignupPayload = { email: emailInput.value.trim(), interests: [...selected] };
+    submitBtn.disabled = true;
+    setStatus('Subscribing…');
+    try {
+      if (SIGNUP_ENDPOINT) {
+        const res = await fetch(SIGNUP_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+      } else {
+        console.log('Signup (demo mode, nothing sent):', payload);
+      }
+      succeed(payload.interests);
+    } catch {
+      submitBtn.disabled = false;
+      setStatus('Something went wrong. Please try again.', true);
+    }
+  });
+
+  // ---- Hover bubble: a quote with its author, or plain text -------------
+  const tip = document.createElement('div');
+  tip.className = 'float-caption';
+  tip.setAttribute('role', 'tooltip');
+  document.body.appendChild(tip);
+
+  function showTip(it: TipTarget): void {
+    if (!it.quote && !it.text) return;
+    tip.textContent = '';
+    if (it.quote) {
+      const q = document.createElement('span');
+      q.className = 'float-caption-quote';
+      q.textContent = '\u201C' + it.quote + '\u201D';
+      tip.appendChild(q);
+      if (it.author) {
+        const a = document.createElement('span');
+        a.className = 'float-caption-author';
+        a.textContent = '\u2014 ' + it.author;
+        tip.appendChild(a);
+      }
+    } else {
+      tip.textContent = it.text ?? '';
+    }
+    tip.classList.toggle('quote', !!it.quote);
+    tip.style.setProperty('--hue', String(it.hue ?? 250));
+    tip.classList.add('show');
+
+    const r = it.el.getBoundingClientRect();
+    const t = tip.getBoundingClientRect();
+    const gap = 12, margin = 8;
+    const above = r.top - t.height - gap > margin;   // flip below if there is no room above
+    const left = clamp(r.left + r.width / 2 - t.width / 2, margin, window.innerWidth - t.width - margin);
+    const top = above ? r.top - t.height - gap : r.bottom + gap;
+    tip.classList.toggle('above', above);
+    tip.classList.toggle('below', !above);
+    tip.style.setProperty('--ax', clamp(r.left + r.width / 2 - left, 16, t.width - 16) + 'px');
+    tip.style.transform = 'translate(' + left + 'px,' + top + 'px)';
+  }
+  const hideTip = (): void => tip.classList.remove('show');
+
+  // ---- Hover-to-pause, dragging, click-to-select -------------------------
+  function attach(it: Floater): void {
+    if (!sky) return;
+    const el = it.el;
+    let offX = 0, offY = 0, startX = 0, startY = 0, moved = false;
+    let vx = 0, vy = 0;
+    let last = { x: 0, y: 0, t: 0 };
+
+    const local = (e: PointerEvent): Point => {
+      const s = sky.getBoundingClientRect();
+      return { x: e.clientX - s.left, y: e.clientY - s.top };
+    };
+    const place = (): void => { el.style.transform = 'translate(' + it.x + 'px,' + it.y + 'px)'; };
+
+    el.addEventListener('pointerenter', () => {
+      it.hover = true;
+      if (it.dragging) return;
+      it.anim?.pause();
+      showTip(it);
+    });
+    el.addEventListener('pointerleave', () => {
+      it.hover = false;
+      hideTip();
+      if (!it.dragging) it.anim?.play();
+    });
+
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      it.dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      el.classList.add('dragging');
+      el.setPointerCapture(e.pointerId);
+      hideTip();
+      // Freeze at the current visual position, then discard the old path.
+      const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+      it.x = m.m41;
+      it.y = m.m42;
+      if (it.anim) { it.anim.cancel(); it.anim = null; }
+      place();
+      const p = local(e);
+      offX = p.x - it.x;
+      offY = p.y - it.y;
+      last = { x: p.x, y: p.y, t: performance.now() };
+      vx = vy = 0;
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (!it.dragging) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6) moved = true;   // past 6px it's a drag, not a click
+      const p = local(e);
+      const now = performance.now();
+      it.x = clamp(p.x - offX, 0, sky.clientWidth - it.w);
+      it.y = clamp(p.y - offY, 0, sky.clientHeight - it.h);
+      place();
+      const dt = Math.max(1, now - last.t);
+      vx = vx * 0.7 + ((p.x - last.x) / dt) * 0.3;    // smoothed velocity, px/ms
+      vy = vy * 0.7 + ((p.y - last.y) / dt) * 0.3;
+      last = { x: p.x, y: p.y, t: now };
+    });
+
+    function release(e: PointerEvent): void {
+        if (!sky) return;
+      if (!it.dragging) return;
+      it.dragging = false;
+      el.classList.remove('dragging');
+
+      const click = !moved && e.type === 'pointerup';
+      if (click && it.label) setInterest(it.label, !selected.has(it.label));
+
+      if (click || performance.now() - last.t > 100) vx = vy = 0;   // a click, or held still before letting go
+      const fast = Math.hypot(vx, vy) > 0.05;
+
+      // Mouse still resting on the word and no throw: stay paused with the bubble showing.
+      it.hover = e.pointerType === 'mouse' && !fast && el.matches(':hover');
+      if (it.hover) showTip(it);
+      if (reduced) return;
+
+      drift(it, fast
+        ? { x: clamp(it.x + vx * 700, 0, sky.clientWidth - it.w),
+            y: clamp(it.y + vy * 700, 0, sky.clientHeight - it.h) }
+        : undefined);
+    }
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+
+    const label = it.label;
+    if (label !== null) {                              // keyboard: Enter or Space toggles
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setInterest(label, !selected.has(label));
+        }
+      });
+    }
+  }
+
+  // ======================================================================
+  // 4. BUILD ITEMS
+  // ======================================================================
+  sources.forEach((s) => {
+    const L = LAYERS[s.layer];
+    const size = clamp(baseSize * L.scale * rand(0.9, 1.1), MIN_SIZE, MAX_SIZE);
+
+    const el = document.createElement('div');
+    el.className = 'float';
+    el.dataset.layer = s.layer;
+    el.style.zIndex = String(L.z);
+    el.style.setProperty('--o', String(L.opacity));
+    el.style.setProperty('--b', L.blur + 'px');
+    el.style.setProperty('--bob', rand(2.5, 6).toFixed(2) + 's');
+    el.style.setProperty('--delay', '-' + rand(0, 6).toFixed(2) + 's');
+    el.style.setProperty('--bobname', Math.random() < 0.5 ? 'bobA' : 'bobB');
+
+    if (s.kind === 'interest') {                       // selectable word
+      const face = document.createElement('span');
+      face.className = 'float-face';
+      face.textContent = s.label;
+      el.style.setProperty('--fs', Math.min(44, Math.max(18, size * 0.22)) + 'px');
+      el.style.setProperty('--hue', String(s.hue));
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-pressed', 'false');
+      el.tabIndex = 0;
+      el.appendChild(face);
+    } else {                                           // decorative image
+      const img = new Image();
+      img.src = s.src;
+      img.alt = s.text || s.author || '';
+      img.draggable = false;                           // dragging is handled with pointer events
+      el.style.setProperty('--s', size + 'px');
+      el.appendChild(img);
+    }
+    sky.appendChild(el);
+
+    const isInterest = s.kind === 'interest';
+    const it: Floater = {
+      el,
+      label: s.kind === 'interest' ? s.label : null,
+      hue: s.kind === 'interest' ? s.hue : undefined,
+      quote: s.quote,
+      author: s.author,
+      text: s.text,
+      speed: L.speed,
+      x: 0,
+      y: 0,
+      w: isInterest ? el.offsetWidth : size,           // words are measured, images are square
+      h: isInterest ? el.offsetHeight : size,
+      anim: null,
+      hover: false,
+      dragging: false,
+    };
+    if (it.label) floaters.set(it.label, it);
+    items.push(it);
+    attach(it);
+  });
+
+  // Words are measured before the web font arrives, so measure again once it has.
+  void document.fonts.ready.then(() => {
+    items.forEach((it) => { if (it.label) { it.w = it.el.offsetWidth; it.h = it.el.offsetHeight; } });
+  });
+
+  // ---- Starting positions: jittered grid so nothing clumps ----------------
+  function scatter(): void {
+    if (!sky) return;
+    const W = sky.clientWidth, H = sky.clientHeight;
+    const cols = Math.ceil(Math.sqrt((count * W) / H));
+    const rows = Math.ceil(count / cols);
+    items.slice().sort(() => Math.random() - 0.5).forEach((it, n) => {
+      const c = n % cols, r = Math.floor(n / cols);
+      it.x = clamp(((c + Math.random()) * W) / cols - it.w / 2, 0, Math.max(0, W - it.w));
+      it.y = clamp(((r + Math.random()) * H) / rows - it.h / 2, 0, Math.max(0, H - it.h));
+      it.el.style.transform = 'translate(' + it.x + 'px,' + it.y + 'px)';
+    });
+  }
+  // ======================================================================
+  // 5. GARDEN: stems draw themselves out of the ground, ceiling or walls.
+  //    The bloom rides the tip, unfurling as it grows, and shows a quote on hover.
+  // ======================================================================
+  interface FlowerPhoto { src: string; quote?: string; author?: string; hue?: number }
+  interface FlowerSpec { src: string; quote?: string; author?: string; hue: number }
+  type Origin = 'ground' | 'ceiling' | 'left' | 'right';
+
+  // One flower per entry. Each image should be a transparent PNG/WebP whose stem base sits at the
+  // bottom centre of the picture: that point is attached to the tip of the drawn stem.
+  // e.g. { src: './images/blue_flower.png', quote: '...', author: '...' }
+  const FLOWER_PHOTOS: FlowerPhoto[] = flowerPhotos;
+
+  // Where flowers root, cycling through this list in order.
+  const ORIGIN_PLAN: Origin[] = ['ground', 'ceiling', 'ground', 'left', 'ground', 'right', 'ground', 'ceiling'];
+  const BLOOM_MIN = 64, BLOOM_MAX = 150;               // bloom box size in px (longest side of the picture)
+
+  // Stand-ins, with quotes, until FLOWER_PHOTOS is filled in.
+  const PLACEHOLDERS = [
+    { hue: 340, quote: 'The earth laughs in flowers.', author: 'Ralph Waldo Emerson' },
+    { hue: 285, quote: 'Nothing is so beautiful as Spring.', author: 'Gerard Manley Hopkins' },
+    { hue: 20,  quote: 'I wandered lonely as a cloud.', author: 'William Wordsworth' },
+    { hue: 320, quote: 'Hope is the thing with feathers.', author: 'Emily Dickinson' },
+    { hue: 255, quote: 'To see a World in a Grain of Sand, and a Heaven in a Wild Flower.', author: 'William Blake' },
+    { hue: 8,   quote: 'What is a weed? A plant whose virtues have not yet been discovered.', author: 'Ralph Waldo Emerson' },
+  ];
+
+  interface Stem { el: SVGPathElement; len: number }
+  interface Leaf { el: SVGPathElement; at: number; x: number; y: number; angle: number }
+  interface Flower {
+    g: SVGGElement; stems: Stem[]; leaves: Leaf[]; bloom: SVGImageElement;
+    size: number; tilt: number; delay: number; duration: number; done: boolean;
+  }
+
+  const garden = must<HTMLElement>('#garden');
+  const replayBtn = must<HTMLButtonElement>('#replay');
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const TAU = Math.PI * 2;
+  let flowers: Flower[] = [];
+  let raf = 0;
+  let gardenWidth = 0;
+
+  const easeOut = (u: number): number => 1 - Math.pow(1 - u, 2.2);
+  const easeOutBack = (u: number): number => 1 + 2.1 * Math.pow(u - 1, 3) + 1.1 * Math.pow(u - 1, 2);
+  const smooth = (a: number, b: number, v: number): number => {
+    const t = clamp((v - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  function svgEl<K extends keyof SVGElementTagNameMap>(
+    tag: K, attrs: Record<string, string | number> = {},
+  ): SVGElementTagNameMap[K] {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    return el;
+  }
+
+  /** Stand-in bloom (inline SVG). Its stem base is the bottom centre, like the real photos. */
+  function placeholderBloom(hue: number): string {
+    let petals = '';
+    for (let k = 0; k < 9; k++) petals += `<ellipse cx="50" cy="26" rx="10" ry="23" transform="rotate(${k * 40} 50 50)"/>`;
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+      '<path d="M50 58 C48 74 52 88 50 100" fill="none" stroke="hsl(130 25% 38%)" stroke-width="2.4" stroke-linecap="round"/>' +
+      `<g transform="translate(0 -14) translate(50 50) scale(.72) translate(-50 -50)" fill="hsl(${hue} 70% 72%)" fill-opacity=".85" stroke="hsl(${hue} 60% 55%)" stroke-width=".9">${petals}</g>` +
+      `<circle cx="50" cy="36" r="7" fill="hsl(${(hue + 40) % 360} 85% 62%)"/></svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  function flowerSpecs(): FlowerSpec[] {
+    if (FLOWER_PHOTOS.length) return FLOWER_PHOTOS.map((p, i) => ({ ...p, hue: p.hue ?? (i * 53 + 330) % 360 }));
+    return PLACEHOLDERS.map((p) => ({ src: placeholderBloom(p.hue), quote: p.quote, author: p.author, hue: p.hue }));
+  }
+  const specs = flowerSpecs();
+
+  /** Where a stem leaves the edge, and the direction (radians) it first heads. k of count along that edge. */
+  function rootFor(o: Origin, k: number, count: number, W: number, H: number): Point & { theta: number } {
+    const f = clamp((k + 0.5 + rand(-0.25, 0.25)) / count, 0.06, 0.94);
+    switch (o) {
+      case 'ground':  return { x: W * f, y: H + 4, theta: -Math.PI / 2 };
+      case 'ceiling': return { x: W * f, y: -4, theta: Math.PI / 2 };
+      case 'left':    return { x: -4, y: H * (0.15 + 0.6 * f), theta: 0 };
+      default:        return { x: W + 4, y: H * (0.15 + 0.6 * f), theta: Math.PI };
+    }
+  }
+
+  /** Points along a stem. curl 0..1: 0 is a gentle lean, 1 is a tendril with waves and a hooked tip. */
+  function stemPoints(x0: number, y0: number, theta: number, length: number, curl: number): Point[] {
+    const N = 26, step = length / N;
+    const amp = 0.2 + curl * 0.8;                                      // wave amplitude, radians
+    const freq = rand(1.0, 1.7), phase = rand(0, TAU);
+    const coil = (curl * 2 + 0.3) * (Math.random() < 0.5 ? -1 : 1) * rand(0.7, 1);   // total hook at the tip
+    const pts: Point[] = [{ x: x0, y: y0 }];
+    let x = x0, y = y0;
+    for (let i = 1; i <= N; i++) {
+      const t = i / N;
+      const th = theta + amp * smooth(0, 0.3, t) * Math.sin(TAU * freq * t + phase) + coil * t * t;
+      x += Math.cos(th) * step;
+      y += Math.sin(th) * step;
+      pts.push({ x, y });
+    }
+    return pts;
+  }
+
+  /** Smooth path through the points (Catmull-Rom converted to cubic Béziers). */
+  function toPath(pts: Point[]): string {
+    const f = (n: number): string => n.toFixed(1);
+    let d = `M${f(pts[0].x)} ${f(pts[0].y)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+      d += ` C${f(p1.x + (p2.x - p0.x) / 6)} ${f(p1.y + (p2.y - p0.y) / 6)},` +
+           `${f(p2.x - (p3.x - p1.x) / 6)} ${f(p2.y - (p3.y - p1.y) / 6)},${f(p2.x)} ${f(p2.y)}`;
+    }
+    return d;
+  }
+
+  /** Does the stem stay on screen, with room for the bloom beyond its tip? */
+  function fits(pts: Point[], size: number, W: number, H: number): boolean {
+    const end = pts[pts.length - 1], prev = pts[pts.length - 2];
+    const ux = end.x - prev.x, uy = end.y - prev.y, m = Math.hypot(ux, uy) || 1;
+    const cx = end.x + (ux / m) * size * 0.5, cy = end.y + (uy / m) * size * 0.5;   // centre of the bloom
+    const r = size * 0.6;
+    return cx > r && cx < W - r && cy > r && cy < H - r &&
+      pts.every((p) => p.x > -30 && p.x < W + 30 && p.y > -30 && p.y < H + 30);
+  }
+
+  /** Draw flower f at growth progress u (0 = seed, 1 = fully grown). */
+  function grow(f: Flower, u: number): void {
+    const t = easeOut(u);
+    for (const s of f.stems) {
+      s.el.style.strokeDashoffset = String(s.len * (1 - t));
+      s.el.style.opacity = t > 0 ? '1' : '0';
+    }
+    const main = f.stems[0];
+    const at = main.len * t;
+    const p = main.el.getPointAtLength(at);
+    const q = main.el.getPointAtLength(Math.max(0, at - 2));
+    const ang = (Math.atan2(p.y - q.y, p.x - q.x) * 180) / Math.PI;   // direction of travel; -90 is straight up
+
+    for (const l of f.leaves) {
+      const s = clamp((t - l.at) / 0.12, 0, 1);
+      l.el.setAttribute('transform', `translate(${l.x} ${l.y}) rotate(${l.angle}) scale(${s})`);
+    }
+    const b = clamp((t - 0.5) / 0.5, 0, 1);                           // the bloom starts once the stem is half grown
+    const sc = Math.max(0.001, b > 0 ? easeOutBack(b) : 0);
+    // The picture's bottom centre (its stem base) sits on the tip and turns to follow the stem.
+    f.bloom.setAttribute('transform',
+      `translate(${p.x} ${p.y}) rotate(${ang + 90 + f.tilt}) scale(${sc}) translate(${-f.size / 2} ${-f.size})`);
+  }
+
+  function plant(animate: boolean): void {
+    cancelAnimationFrame(raf);
+    hideTip();
+    garden.textContent = '';
+    const W = garden.clientWidth, H = garden.clientHeight;
+    gardenWidth = W;
+
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' });
+    garden.appendChild(svg);
+
+    const n = specs.length;
+    const plan: Origin[] = specs.map((_, i) => ORIGIN_PLAN[i % ORIGIN_PLAN.length]);
+    const total: Record<Origin, number> = { ground: 0, ceiling: 0, left: 0, right: 0 };
+    const seen: Record<Origin, number> = { ground: 0, ceiling: 0, left: 0, right: 0 };
+    plan.forEach((o) => { total[o]++; });
+
+    flowers = [];
+    specs.forEach((spec, i) => {
+      const origin = plan[i];
+      const size = clamp((W / n) * 0.6, BLOOM_MIN, BLOOM_MAX) * rand(0.85, 1.1);
+      const root = rootFor(origin, seen[origin]++, total[origin], W, H);
+      const reach = origin === 'ground' ? H * rand(0.5, 0.8)
+        : origin === 'ceiling' ? H * rand(0.35, 0.55)
+        : clamp(W * rand(0.15, 0.3), 120, H * 0.5);
+      const curl = origin === 'ground' ? rand(0.1, 0.4) : rand(0.8, 1);   // walls and ceiling get the curly stems
+
+      let pts: Point[] = [];
+      for (let attempt = 0; attempt < 14; attempt++) {                // retry, a little shorter each time, until it fits
+        pts = stemPoints(root.x, root.y, root.theta, reach * Math.pow(0.94, attempt), curl);
+        if (fits(pts, size, W, H)) break;
+      }
+      // A second, slightly shaky stroke gives a sketched, hand-drawn line.
+      const shaky = pts.map((p, k) => (k === 0 ? p : { x: p.x + rand(-2, 2), y: p.y + rand(-2, 2) }));
+
+      const g = svgEl('g');
+      g.style.transformOrigin = `${root.x}px ${root.y}px`;            // sway pivots at the root
+      g.style.setProperty('--sway-dur', rand(6, 10).toFixed(1) + 's');
+      g.style.setProperty('--sway-delay', '-' + rand(0, 8).toFixed(1) + 's');
+
+      const strokes: Array<[string, number]> = [[toPath(pts), 2.6], [toPath(shaky), 1.1]];
+      const stems: Stem[] = strokes.map(([d, w]) => {
+        const el = svgEl('path', { d, class: 'stem', 'stroke-width': w });
+        g.appendChild(el);
+        return { el, len: 0 };
+      });
+      svg.appendChild(g);                                             // must be in the DOM to measure lengths
+      for (const s of stems) { s.len = s.el.getTotalLength(); s.el.style.strokeDasharray = String(s.len); }
+
+      const main = stems[0];
+      const leaves: Leaf[] = [0.28, 0.46, 0.64].map((at, k) => {
+        const l = rand(26, 40) * (size / 110), side = k % 2 ? 1 : -1;
+        const el = svgEl('path', {
+          class: 'leaf',
+          d: `M0 0 C${l * 0.3} ${-l * 0.34},${l * 0.7} ${-l * 0.34},${l} 0 C${l * 0.7} ${l * 0.22},${l * 0.3} ${l * 0.22},0 0Z`,
+        });
+        const p = main.el.getPointAtLength(main.len * at);
+        const q = main.el.getPointAtLength(main.len * at + 2);
+        g.appendChild(el);
+        return { el, at, x: p.x, y: p.y, angle: (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI + side * 55 };
+      });
+
+      const bloom = svgEl('image', { width: size, height: size, preserveAspectRatio: 'xMidYMax meet', href: spec.src, class: 'bloom' });
+      const target: TipTarget = { el: bloom, quote: spec.quote, author: spec.author, hue: spec.hue };
+      bloom.addEventListener('pointerenter', () => showTip(target));
+      bloom.addEventListener('pointerleave', hideTip);
+      g.appendChild(bloom);
+
+      flowers.push({ g, stems, leaves, bloom, size, tilt: rand(-6, 6), delay: rand(0, 2400), duration: rand(3200, 5200), done: false });
+    });
+
+    const t0 = performance.now();
+    const tick = (now: number): void => {
+      let running = false;
+      for (const f of flowers) {
+        const u = animate ? clamp((now - t0 - f.delay) / f.duration, 0, 1) : 1;
+        grow(f, u);
+        if (u < 1) running = true;
+        else if (!f.done) { f.done = true; if (!reduced) f.g.classList.add('sway'); }
+      }
+      if (running) raf = requestAnimationFrame(tick);
+    };
+    tick(t0);
+  }
+
+  plant(!reduced);
+  replayBtn.hidden = reduced;                                         // nothing to replay when motion is reduced
+  replayBtn.addEventListener('click', () => plant(true));             // fresh arrangement, growing again
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {                           // re-plant (already grown) only when the width changes
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => { if (garden.clientWidth !== gardenWidth) plant(false); }, 250);
+  });
+
+  scatter();
+  if (reduced) return;                                 // static layout (dragging and clicking still work)
+
+  // ======================================================================
+  // 6. ENDLESS RANDOM DRIFT
+  //    Each item keeps picking a new random target and duration, so the motion
+  //    never settles into a loop. Back layers move slower. `throwTo` continues
+  //    a toss after a drag is released.
+  // ======================================================================
+  function drift(it: Floater, throwTo?: Point): void {
+    if (!sky || it.dragging) return;
+    const W = sky.clientWidth, H = sky.clientHeight;
+    const nx = throwTo ? throwTo.x : rand(0, Math.max(0, W - it.w));
+    const ny = throwTo ? throwTo.y : rand(0, Math.max(0, H - it.h));
+    const dist = Math.hypot(nx - it.x, ny - it.y);
+    const duration = throwTo ? 1200 : Math.max(4000, (dist / it.speed) * 1000) * rand(0.8, 1.4);
+
+    const anim = it.el.animate(
+      [{ transform: 'translate(' + it.x + 'px,' + it.y + 'px)' },
+       { transform: 'translate(' + nx + 'px,' + ny + 'px)' }],
+      { duration, easing: throwTo ? 'cubic-bezier(.15,.7,.3,1)' : 'cubic-bezier(.45,.05,.55,.95)' },
+    );
+    it.anim = anim;
+    if (it.hover) anim.pause();
+    anim.onfinish = () => {
+      it.x = nx;
+      it.y = ny;
+      it.el.style.transform = 'translate(' + nx + 'px,' + ny + 'px)';
+      it.anim = null;
+      drift(it);
+    };
+  }
+  items.forEach((it) => setTimeout(() => drift(it), rand(0, 1500)));
+}

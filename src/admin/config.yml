@@ -1,0 +1,24 @@
+backend:
+  name: git-gateway
+  branch: main
+
+local_backend: true
+
+media_folder: "src/images/uploads"
+public_folder: "/images/uploads"
+
+collections:
+  - name: "site_data"
+    label: "Site Content"
+    files:
+      - name: "pages"
+        label: "Pages"
+        file: "src/_data/pages.json"
+        fields:
+          - name: "pages"
+            label: "Page Classes"
+            widget: "list"
+            required: false
+            fields:
+              - { name: "landingFloat", label: "Floating Page", widget: "string", required: false }
+              - { name: "landingGrow", label: "Growing Page", widget: "string", required: false }

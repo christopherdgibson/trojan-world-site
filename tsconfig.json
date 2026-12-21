@@ -6,5 +6,5 @@
     "moduleResolution": "bundler",
     "types": ["vite/client"]
   },
-  "include": ["assets/js/**/*.ts", "assets/ts/**/*.ts"]
+  "include": ["src/js/**/*.ts", "src/ts/**/*.ts", "src/js/**/*.js", "src/ts/**/*.js"]
 }

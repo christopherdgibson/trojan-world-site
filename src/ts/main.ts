@@ -7,6 +7,7 @@ initGrowingIconsV1('#sky-grow-v1', '/trojan-world-site/');
 initGrowingIcons('#sky-grow', '/trojan-world-site/');
 initThemeToggle('data-theme-toggle', 'data-theme');
 initNavToggle('.nav-toggle');
+//initColorPanel();
 
 
 const THEME_KEYS = ['system', 'light', 'dark'] as const; // Appearance themes for demo
@@ -19,6 +20,8 @@ function initNavToggle(selector: string) {
     if (navToggle && siteNav) {
     navToggle.addEventListener("click", () => {
         const isOpen = siteNav.classList.toggle("is-open");
+        const leftPos = isOpen ? 'calc(100% - 289px)' : '100%';
+        siteNav.setAttribute('style', `left: ${leftPos}`);
         navToggle.setAttribute("aria-expanded", String(isOpen));
     });
     }
@@ -43,6 +46,26 @@ function initThemeToggle(toggleAttr: string, themeAttr: string) {
 
     themeToggle?. addEventListener('click', (e) => {
         const current = root.getAttribute(themeAttr) === "dark" ? "dark" : "light";
-        applyTheme(current == "dark" ? "light" : "dark")
-    })
+        applyTheme(current == "dark" ? "light" : "dark");
+    });
 }
+
+function initColorPanel() {
+    const hue1 = document.querySelector('.site-nav #hue1');
+    hue1?.addEventListener('click', () => {
+        console.log('hue1: ', hue1);
+        changeInterestColor(0, 100);        
+    });
+}
+
+function changeInterestColor(index: number, hue: number) {
+    const interests: NodeListOf<HTMLElement> = document.querySelectorAll('[data-interest-index]');
+
+    const filtered = [...interests].filter(interest => interest.dataset.interestIndex === String(index));
+
+    filtered.forEach(interest =>
+        interest.style.setProperty('--hue', String(hue))
+    )
+}
+
+

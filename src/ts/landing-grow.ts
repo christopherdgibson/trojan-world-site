@@ -1,23 +1,56 @@
 /**
- * landing.ts: floating, draggable interest words + newsletter signup.
+ * landing.ts: floating, draggable interest words, a garden of photo flowers that grow from the
+ * edges of the stage, hover quotes, and a newsletter signup.
  *
- * Compile:  tsc landing.ts --target es2021 --lib es2021,dom,dom.iterable --strict
- * Load:     <script src="landing.js" defer></script>
- *           (a plain script rather than a module, so it also works from file:// without a server)
+ * Usage (an ES module; call it once, after the DOM is ready):
+ *   import { initGrowingIcons } from './landing.js';
+ *   initGrowingIcons('#sky', '.');
  *
- * Bundler with isolatedModules? Add `export {}` and move DocumentEventMap into `declare global { ... }`.
+ * Compile:  tsc landing.ts --target es2021 --module es2020 --lib es2021,dom,dom.iterable --strict
+ * Browsers block module scripts opened straight from file://, so use a dev server (Eleventy's is fine).
  *
- * Expected markup:
- *   .backdrop (with three child blobs), #sky (floating words), #garden (flowers), #replay (button), #interestCount, #interestList,
- *   #signupStatus, and form#signup containing #email, input[name="hp_field"] and a <button>.
+ * Markup it expects (selectors can be changed through the optional `hooks` argument):
+ *   .backdrop (with three child blobs), the sky element you pass in (floating words), #garden (flowers),
+ *   #replay (button), #interestCount, #interestList, #signupStatus, and form#signup containing
+ *   #email, input[name="hp_field"] and a <button>.
  */
 
-// Lets document.addEventListener('interests:change', e => e.detail) be typed as string[].
-interface DocumentEventMap {
-  'interests:change': CustomEvent<string[]>;
+// Typed access to the custom event fired whenever the selection changes:
+// document.addEventListener('interests:change', e => e.detail)  // string[]
+declare global {
+  interface DocumentEventMap {
+    'interests:change': CustomEvent<string[]>;
+  }
 }
 
-export function initGrowingIcons(skySelector: string, base: string) {
+/** CSS selectors for the other elements the script drives. Override any of them with the third argument. */
+export interface Hooks {
+  backdrop: string; garden: string; replay: string;
+  interestCount: string; interestList: string;
+  signup: string; email: string; honeypot: string; submit: string; status: string;
+}
+
+const DEFAULT_HOOKS: Hooks = {
+  backdrop: '.backdrop', garden: '#garden', replay: '#replay',
+  interestCount: '#interestCount', interestList: '#interestList',
+  signup: '#signup', email: '#email', honeypot: 'input[name="hp_field"]', submit: '#signup button', status: '#signupStatus',
+};
+
+/**
+ * Starts the floating words, the growing garden, the hover quotes and the signup form.
+ *
+ * @param skySelector  CSS selector of the element the words float in, e.g. '#sky'.
+ * @param base         Prefix for photo paths: photos load from `${base}/images/<name>.png`.
+ *                     '' gives /images/..., '.' gives ./images/..., '/my-repo' suits a GitHub Pages project site.
+ * @param hooks        Optional selectors for the other elements (see Hooks); the defaults match the demo markup.
+ */
+export function initGrowingIcons(skySelector: string, base: string, hooks: Partial<Hooks> = {}): void {
+  const skyTemp = document.querySelector<HTMLDivElement>(skySelector);
+  if (!skyTemp) return; // Gentle return if not applicable
+
+  const sky = skyTemp;
+  const hk: Hooks = { ...DEFAULT_HOOKS, ...hooks };
+
   // ======================================================================
   // TYPES
   // ======================================================================
@@ -26,9 +59,15 @@ export function initGrowingIcons(skySelector: string, base: string) {
   interface Layer { scale: number; blur: number; opacity: number; speed: number; z: number }
 
   /** What the hover bubble can show: a quote with its author, or plain text. */
-  /** Where the hover bubble's tail points on a picture: 0..1 of the picture as drawn ((0,0) top-left, (1,1) bottom-right). */
-  interface TailAt { x?: number; y?: number }
-  type CurlDirection = 'cw' | 'ccw';
+  /** Which way a tail turns as it travels out from the bubble: clockwise or anticlockwise. */
+  type Curl = 'cw' | 'ccw';
+
+  /**
+   * Where the hover bubble's tail points on a picture, and how it curls.
+   * x, y: 0..1 of the picture as drawn ((0,0) top-left, (1,1) bottom-right); default the middle.
+   * curl: 'cw' or 'ccw'.  amount: 0 (straight) to 1 (strongly hooked).
+   */
+  interface TailAt { x?: number; y?: number; curl?: Curl; amount?: number }
 
   interface Bubble { text?: string; quote?: string; author?: string; tailAt?: TailAt }
 
@@ -52,7 +91,7 @@ export function initGrowingIcons(skySelector: string, base: string) {
 
   interface ImageInput extends Bubble, Placement { src: string; layer?: LayerName }
 
-  interface Interest extends InterestInput { kind: 'interest'; hue: number }
+  interface Interest extends InterestInput { kind: 'interest'; hue: number, index: number }
   interface ImageSource extends ImageInput { kind: 'image' }
   type Source = Interest | ImageSource;
   type Placed = Source & { layer: LayerName };   // layer resolved: pinned, or randomly mid/back
@@ -71,18 +110,18 @@ export function initGrowingIcons(skySelector: string, base: string) {
     w: number; h: number;          // measured size, used for bounds
     anim: Animation | null;        // current drift animation
     hover: boolean;
-    curl: CurlDirection;
-    curlAmount: number;
     dragging: boolean;
     point?: () => Point | null;    // tail target (floating pictures with tailAt)
+    curl?: Curl; curlAmount?: number;
   }
 
   interface SignupPayload { email: string; interests: string[] }
 
   /** Anything the hover bubble can point at: a floating word or a bloom. */
   interface TipTarget {
-    el: Element; quote?: string; author?: string; text?: string; hue?: number; curl: CurlDirection; curlAmount: number;
+    el: Element; quote?: string; author?: string; text?: string; hue?: number;
     point?: () => Point | null;     // where the tail should point, in viewport px; default is the near edge of el
+    curl?: Curl; curlAmount?: number;
   }
 
   // ======================================================================
@@ -116,7 +155,7 @@ export function initGrowingIcons(skySelector: string, base: string) {
     { label: 'Gallery',      layer: 'mid' },
   ];
   const INTERESTS: Interest[] = INTEREST_DATA.map((o, i): Interest => ({
-    ...o, kind: 'interest', hue: (i * 37 + 215) % 360,
+    ...o, kind: 'interest', hue: (i * 37 + 215) % 360, index: i
   }));
 
   // ---- Your photos -----------------------------------------------------
@@ -133,7 +172,7 @@ export function initGrowingIcons(skySelector: string, base: string) {
   // Add `anchor` / `origin` / `rootAt` to any entry (see Anchor and Placement above), e.g.
   //   { src: 'tulip', ...quotes.wilde, anchor: { side: 'bottom', at: 0.2 } }   stem at the lower left, grows from the ground
   //   { src: 'iris',  ...quotes.muse,  anchor: { side: 'left', at: 0.4 }, rootAt: 0.5 }   drawn sideways; left wall, halfway down
-  //   tailAt: { x: 0.5, y: 0.4 }   where the hover bubble's tail points on the picture (default: the middle, 0.5 0.5)
+  //   tailAt: { x: 0.5, y: 0.4, curl: 'ccw', amount: 0.7 }   where the bubble's tail points and how it curls (defaults: 0.5 0.5, 'cw', 0.55)
   const photos: ImageInput[] = [
     {src: 'blue-flower-pruned', ...quotes['promise'], anchor: { side: 'bottom', at: 0.5 }, origin: 'ground', layer: 'front'},
     {src: 'kidney-flower-1-pruned', ...quotes['deadlines'], anchor: { side: 'bottom', at: 0.5 }, origin: 'ceiling'},
@@ -142,8 +181,6 @@ export function initGrowingIcons(skySelector: string, base: string) {
   ];
 
   const randomLayer = (first: LayerName, second: LayerName, firstShare = MID_SHARE) => Math.random() < firstShare ? first : second;
-
-  //const base = '/trojan-world-site/';   // '' gives /images/...; use '.' for ./images/... (needed when opening the file straight from disk)
 
   const flowerPhotos: ImageSource[] = photos.map((p): ImageSource => {
     const layer = p.quote ? randomLayer('front', 'mid') : 'back';
@@ -176,10 +213,10 @@ export function initGrowingIcons(skySelector: string, base: string) {
     return el;
   }
 
-  const sky = must<HTMLDivElement>(skySelector);
-  const countEl = must<HTMLElement>('#interestCount');
-  const listEl = must<HTMLElement>('#interestList');
-  const backdrop = must<HTMLElement>('.backdrop');
+  // const sky = must<HTMLDivElement>(skySelector);
+  const countEl = must<HTMLElement>(hk.interestCount);
+  const listEl = must<HTMLElement>(hk.interestList);
+  const backdrop = must<HTMLElement>(hk.backdrop);
 
   const items: Floater[] = [];
   const count = sources.length;
@@ -227,11 +264,13 @@ export function initGrowingIcons(skySelector: string, base: string) {
     document.dispatchEvent(new CustomEvent<string[]>('interests:change', { detail: [...selected] }));
   }
 
+  // Create stationary interest chips
   INTERESTS.forEach((o) => {
     hueOf.set(o.label, o.hue);
     const chip = document.createElement('label');
     chip.className = 'interest-chip';
     chip.style.setProperty('--hue', String(o.hue));
+    chip.setAttribute('data-interest-index', String(o.index));
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.value = o.label;
@@ -244,11 +283,11 @@ export function initGrowingIcons(skySelector: string, base: string) {
   });
 
   // ---- Newsletter signup -------------------------------------------------
-  const form = must<HTMLFormElement>('#signup');
-  const emailInput = must<HTMLInputElement>('#email');
-  const honeypot = must<HTMLInputElement>('input[name="hp_field"]');
-  const submitBtn = must<HTMLButtonElement>('#signup button');
-  const statusEl = must<HTMLElement>('#signupStatus');
+  const form = must<HTMLFormElement>(hk.signup);
+  const emailInput = must<HTMLInputElement>(hk.email);
+  const honeypot = must<HTMLInputElement>(hk.honeypot);
+  const submitBtn = must<HTMLButtonElement>(hk.submit);
+  const statusEl = must<HTMLElement>(hk.status);
 
   function setStatus(msg: string, isError = false): void {
     statusEl.textContent = msg;
@@ -294,37 +333,42 @@ export function initGrowingIcons(skySelector: string, base: string) {
     }
   });
 
-  // ---- Hover bubble: a quote with its author (or plain text), with a tail that can reach into the picture
-  const TAIL_CURL = 'cw';
-  const TAIL_AMOUNT = 0.55;
+  // ---- Hover bubble: a quote with its author (or plain text), with a curled tail that can reach into the picture
+  const TAIL_CURL: Curl = 'cw';     // default direction: 'cw' or 'ccw', as the tail travels out from the bubble
+  const TAIL_AMOUNT = 0.55;         // default curl: 0 straight .. 1 strongly hooked
   const tip = document.createElement('div');
   tip.className = 'float-caption';
   tip.setAttribute('role', 'tooltip');
   const tipBody = document.createElement('div');
   const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-    const tail = document.createElementNS(SVG_NAMESPACE, 'svg');
-    tail.setAttribute('class', 'float-caption-tail');
-    const tailPath = document.createElementNS(SVG_NAMESPACE, 'path');
-    tail.appendChild(tailPath);
-    tip.append(tipBody, tail);
-    function drawTail(x0: number , y0: number, x1: number, y1: number, curl: CurlDirection, amount: number) {
-        const len = Math.max(10, Math.hypot(x1 - x0, y1 - y0));
-        const ux = (x1 - x0) / len, uy = (y1 - y0) / len;
-        const sign = curl === 'cw' ? 1 : -1;
-        const nx = sign * uy, ny = -sign * ux;
-        const k = clamp(amount, 0, 1) * len * 0.45;
-        const sx = x0 - ux * 1.5, sy = y0 - uy * 1.5;
-        const w = 7;
-        const f = (n: number) => n.toFixed(1);
-        const ctrl = (bx: number, by: number) => [
-            `${f(bx + (x1 - bx) * 0.35 + nx * k * 0.9)} ${f(by + (y1 - by) * 0.35 + ny * k * 0.9)}`,
-            `${f(bx + (x1 - bx) * 0.75 + nx * k * 1.4)} ${f(by + (y1 - by) * 0.75 + ny * k * 1.4)}`,
-        ];
-        const b1x = sx - uy * w, b1y = sy + ux * w, b2x = sx + uy * w, b2y = sy - ux * w;
-        const [a1, a2] = ctrl(b1x, b1y), [c1, c2] = ctrl(b2x, b2y);
-        tailPath.setAttribute('d', `M${f(b1x)} ${f(b1y)} C${a1},${a2},${f(x1)} ${f(y1)} C${c2},${c1},${f(b2x)} ${f(b2y)} Z`);
-    }
+  const tail = document.createElementNS(SVG_NAMESPACE, 'svg');
+  tail.setAttribute('class', 'float-caption-tail');
+  const tailPath = document.createElementNS(SVG_NAMESPACE, 'path');
+  tail.appendChild(tailPath);
+  tip.append(tipBody, tail);
 
+  /**
+   * Draws the tail: a tapered horn from (x0, y0) on the bubble's edge to the target (x1, y1), bending
+   * clockwise or anticlockwise. Coordinates are relative to the bubble's top-left corner.
+   */
+  function drawTail(x0: number, y0: number, x1: number, y1: number, curl: Curl, amount: number): void {
+    const len = Math.max(10, Math.hypot(x1 - x0, y1 - y0));
+    const ux = (x1 - x0) / len, uy = (y1 - y0) / len;          // along the tail
+    const sign = curl === 'cw' ? 1 : -1;
+    const nx = sign * uy, ny = -sign * ux;                     // the side it bulges to (clockwise: right of travel as seen on screen)
+    const k = clamp(amount, 0, 1) * len * 0.45;
+    const sx = x0 - ux * 1.5, sy = y0 - uy * 1.5;              // start a hair inside the bubble so there is no seam
+    const w = 7;                                               // half the width of the tail's base
+    const f = (n: number): string => n.toFixed(1);
+    const ctrl = (bx: number, by: number): [string, string] => [
+      `${f(bx + (x1 - bx) * 0.35 + nx * k * 0.9)} ${f(by + (y1 - by) * 0.35 + ny * k * 0.9)}`,
+      `${f(bx + (x1 - bx) * 0.75 + nx * k * 1.4)} ${f(by + (y1 - by) * 0.75 + ny * k * 1.4)}`,
+    ];
+    const b1x = sx - uy * w, b1y = sy + ux * w, b2x = sx + uy * w, b2y = sy - ux * w;
+    const [a1, a2] = ctrl(b1x, b1y), [c1, c2] = ctrl(b2x, b2y);
+    tailPath.setAttribute('d',
+      `M${f(b1x)} ${f(b1y)} C${a1},${a2},${f(x1)} ${f(y1)} C${c2},${c1},${f(b2x)} ${f(b2y)} Z`);
+  }
   document.body.appendChild(tip);
 
   function showTip(it: TipTarget): void {
@@ -361,13 +405,7 @@ export function initGrowingIcons(skySelector: string, base: string) {
     const target = it.point?.() ?? { x: r.left + r.width / 2, y: above ? r.top : r.bottom };
     const ax = clamp(target.x, left + 18, left + t.width - 18);
     const ay = above ? top + t.height : top;
-      drawTail(ax - left, ay - top, target.x - left, target.y - top, it.curl ?? TAIL_CURL, it.curlAmount ?? TAIL_AMOUNT);
-
-    // const dx = target.x - ax, dy = target.y - ay;
-    // tail.style.left = ax - left + 'px';
-    // tail.style.top = ay - top + 'px';
-    // tail.style.width = Math.max(10, Math.hypot(dx, dy)) + 'px';
-    // tail.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    drawTail(ax - left, ay - top, target.x - left, target.y - top, it.curl ?? TAIL_CURL, it.curlAmount ?? TAIL_AMOUNT);
   }
   const hideTip = (): void => tip.classList.remove('show');
 
@@ -490,6 +528,7 @@ export function initGrowingIcons(skySelector: string, base: string) {
       face.textContent = s.label;
       el.style.setProperty('--fs', Math.min(44, Math.max(18, size * 0.22)) + 'px');
       el.style.setProperty('--hue', String(s.hue));
+      el.setAttribute('data-interest-index', String(s.index));
       el.setAttribute('role', 'button');
       el.setAttribute('aria-pressed', 'false');
       el.tabIndex = 0;
@@ -562,7 +601,7 @@ export function initGrowingIcons(skySelector: string, base: string) {
     w: number; h: number;                              // natural picture size (for the aspect ratio)
     side: Side; at: number;                            // anchor: where the stem base is on the picture
     tailX: number; tailY: number;                      // where the bubble's tail points (0..1 of the picture)
-    curl: CurlDirection, curlAmount: number;
+    curl?: Curl; curlAmount?: number;                  // and how it curls
     anchored: boolean; origin?: Origin; rootAt?: number;
   }
 
@@ -598,8 +637,8 @@ export function initGrowingIcons(skySelector: string, base: string) {
     tilt: number; delay: number; duration: number; done: boolean;
   }
 
-  const garden = must<HTMLElement>('#garden');
-  const replayBtn = must<HTMLButtonElement>('#replay');
+  const garden = must<HTMLElement>(hk.garden);
+  const replayBtn = must<HTMLButtonElement>(hk.replay);
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const TAU = Math.PI * 2;
   let specs: FlowerSpec[] = [];
@@ -646,9 +685,9 @@ export function initGrowingIcons(skySelector: string, base: string) {
   /** Reads each picture's natural size (so nothing is stretched). A picture that fails to load becomes a placeholder. */
   async function loadSpecs(): Promise<FlowerSpec[]> {
     if (!FLOWER_PHOTOS.length) {
-      return PLACEHOLDERS.map((p, i) => ({
-          src: placeholderBloom(p.hue), quote: p.quote, author: p.author, hue: p.hue,
-          w: 100, h: 100, side: 'bottom', at: 0.5, tailX: 0.5, tailY: 0.5, curl: i % 2 ? 'ccw' : 'cw', anchored: false,
+      return PLACEHOLDERS.map((p, i): FlowerSpec => ({
+        src: placeholderBloom(p.hue), quote: p.quote, author: p.author, hue: p.hue,
+        w: 100, h: 100, side: 'bottom', at: 0.5, tailX: 0.5, tailY: 0.5, curl: i % 2 ? 'ccw' : 'cw', anchored: false,
       }));
     }
     return Promise.all(FLOWER_PHOTOS.map(async (p, i): Promise<FlowerSpec> => {

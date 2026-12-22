@@ -516,7 +516,7 @@ export function initGrowingIconsV1(skySelector: string, base: string) {
   const FLOWER_PHOTOS: FlowerPhoto[] = flowerPhotos;
 
   // Where flowers root, cycling through this list in order.
-  const ORIGIN_PLAN: Origin[] = ['ground', 'ceiling', 'ground', 'left', 'ground', 'right', 'ground', 'ceiling'];
+  const ORIGIN_PLAN: Origin[] = ['ground', 'ground', 'ground', 'ground', 'ground', 'ground', 'ground', 'ground'];
   const BLOOM_MIN = 64, BLOOM_MAX = 150;               // bloom box size in px (longest side of the picture)
 
   // Stand-ins, with quotes, until FLOWER_PHOTOS is filled in.
@@ -673,7 +673,7 @@ export function initGrowingIconsV1(skySelector: string, base: string) {
       const origin = plan[i];
       const size = clamp((W / n) * 0.6, BLOOM_MIN, BLOOM_MAX) * rand(0.85, 1.1);
       const root = rootFor(origin, seen[origin]++, total[origin], W, H);
-      const reach = origin === 'ground' ? H * rand(0.5, 0.8)
+      const reach = origin === 'ground' ? H * rand(0.35, 0.55)
         : origin === 'ceiling' ? H * rand(0.35, 0.55)
         : clamp(W * rand(0.15, 0.3), 120, H * 0.5);
       const curl = origin === 'ground' ? rand(0.1, 0.4) : rand(0.8, 1);   // walls and ceiling get the curly stems

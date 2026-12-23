@@ -1,13 +1,16 @@
 import { initFloatingIcons } from "./landing-float";
 import { initGrowingIconsV1 } from "./landing-grow-v1";
 import { initGrowingIcons } from "./landing-grow";
+import { applySavedColors } from "./components/colorPanel";
+import { initColorPanel } from "./components/colorPanel";
 
+applySavedColors();
 initFloatingIcons('#sky', '/trojan-world-site/');
 initGrowingIconsV1('#sky-grow-v1', '/trojan-world-site/');
 initGrowingIcons('#sky-grow', '/trojan-world-site/');
 initThemeToggle('data-theme-toggle', 'data-theme');
 initNavToggle('.nav-toggle');
-initColorPanel();
+initColorPanel({panelSelector: '.color-panel'});
 
 
 const THEME_KEYS = ['system', 'light', 'dark'] as const; // Appearance themes for demo
@@ -48,43 +51,4 @@ function initThemeToggle(toggleAttr: string, themeAttr: string) {
         const current = root.getAttribute(themeAttr) === "dark" ? "dark" : "light";
         applyTheme(current == "dark" ? "light" : "dark");
     });
-}
-
-function initColorPanel() {
-    const interests: NodeListOf<HTMLElement> = document.querySelectorAll('[data-interest-index]');
-    const interestsLength = interests.length / 2;
-
-    const colorPanel = document.querySelector('.color-panel');
-    console.log('colorPanel: ', colorPanel);
-    if (!colorPanel) return;
-
-    for (let i = 0; i < interestsLength; i++) {
-        const btn = document.createElement('button');
-        btn.className = 'site-nav-item';
-        btn.id = `hue${i}`;
-        // btn.innerHTML = 
-        colorPanel.appendChild(btn);
-        const filtered = [...interests].filter(interest => interest.dataset.interestIndex === String(i));
-        var interestText: string;
-        const floater = filtered.forEach(f => {
-            if (btn.innerHTML.length > 0) {return; } else{
-                btn.innerHTML = f.dataset.interestName ?? '';
-            }
-            console.log('btn.innerHTML: ', btn.innerHTML);
-        });
-    }
-}
-
-function changeInterestColor(index: number, hue: number) {
-    const interests: NodeListOf<HTMLElement> = document.querySelectorAll('[data-interest-index]');
-    const interestsLength = interests.length / 2;
-    const colorPanel = document.querySelector('.color-panel');
-
-    // for (let i = 0; i < interestsLength; i++) {
-    //     const filtered = [...interests].filter(interest => interest.dataset.interestIndex === String(index));
-    // }
-
-    // filtered.forEach(interest =>
-    //     interest.style.setProperty('--hue', String(hue))
-    // )
 }

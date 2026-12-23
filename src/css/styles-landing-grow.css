@@ -1,6 +1,6 @@
 /* ---------- Background glow (colors follow the selected interests) ---------- */
 .backdrop {
-  --g1: hsl(250 80% 68%); --g2: hsl(190 80% 62%); --g3: hsl(330 80% 72%);   /* defaults until something is selected */
+  --g1: var(--glow-1, hsl(250 80% 68%)); --g2: var(--glow-2, hsl(190 80% 62%)); --g3: var(--glow-3, hsl(330 80% 72%)); /* defaults until something is selected */
   position: absolute; top: 0; left: 0; right: 0; height: 90vh; min-height: 420px;
   overflow: hidden; z-index: 0; pointer-events: none;
   -webkit-mask-image: linear-gradient(#000 55%, transparent);
@@ -167,7 +167,9 @@
 /* The action section is the earth. Re-scoping the color tokens restyles everything inside it. */
 .ground {
   --fg: var(--soil-fg); --muted: var(--soil-muted); --surface: rgba(255,255,255,.08);
-  --line: rgba(255,255,255,.28); --accent: hsl(340 75% 78%); --accent-fg: var(--soil);
+  --line: rgba(255,255,255,.28);
+  --accent: var(--ground-accent, hsl(340 75% 78%));
+  --accent-fg: var(--soil);
   position: relative; z-index: 3; padding-top: 20px;
   background: var(--soil); color: var(--fg);
 }

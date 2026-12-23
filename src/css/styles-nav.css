@@ -2,12 +2,16 @@
   --nav-text-color: #f1efe9;
   --nav-bg: rgba(0, 0, 0, 0.6);
 }
-
+.toggle-panels {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  justify-content: space-between;
+}
 .theme-toggle, .nav-toggle {
   width: 2.5rem;
   height: 2.5rem;
   border-radius: 50%;
-  border: 1px solid var(--rule);
   background: transparent;
   color: var(--ink);
   cursor: pointer;
@@ -17,6 +21,9 @@
     border-color 0.2s,
     transform 0.4s;
 }
+.color-panel {position: relative;}
+.nav-toggle {border: 1px solid var(--rule);}
+.theme-toggle{border: 1px solid var(--nav-text-color);}
 .theme-toggle:hover {
   border-color: var(--accent);
   transform: rotate(30deg);
@@ -24,6 +31,10 @@
 .theme-toggle svg {
   width: 1.15rem;
   height: 1.15rem;
+}
+.theme-toggle .sun,
+.theme-toggle .moon {
+  stroke: var(--nav-text-color);
 }
 .theme-toggle .moon {
   display: none;

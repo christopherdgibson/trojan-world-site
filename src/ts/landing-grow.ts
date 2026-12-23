@@ -91,7 +91,7 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
 
   interface ImageInput extends Bubble, Placement { src: string; layer?: LayerName }
 
-  interface Interest extends InterestInput { kind: 'interest'; hue: number, index: number }
+  interface Interest extends InterestInput { kind: 'interest'; hue: number }
   interface ImageSource extends ImageInput { kind: 'image' }
   type Source = Interest | ImageSource;
   type Placed = Source & { layer: LayerName };   // layer resolved: pinned, or randomly mid/back
@@ -101,7 +101,7 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
   interface Floater {
     el: HTMLDivElement;
     label: string | null;          // set for interest words only
-    hue?: number;
+    hue?: number | string;         // a number, or a CSS value such as 'var(--hue-3)'
     quote?: string;
     author?: string;
     text?: string;
@@ -119,7 +119,7 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
 
   /** Anything the hover bubble can point at: a floating word or a bloom. */
   interface TipTarget {
-    el: Element; quote?: string; author?: string; text?: string; hue?: number;
+    el: Element; quote?: string; author?: string; text?: string; hue?: number | string;
     point?: () => Point | null;     // where the tail should point, in viewport px; default is the near edge of el
     curl?: Curl; curlAmount?: number;
   }
@@ -155,7 +155,7 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
     { label: 'Gallery',      layer: 'mid' },
   ];
   const INTERESTS: Interest[] = INTEREST_DATA.map((o, i): Interest => ({
-    ...o, kind: 'interest', hue: (i * 37 + 215) % 360, index: i
+    ...o, kind: 'interest', hue: (i * 37 + 215) % 360,
   }));
 
   // ---- Your photos -----------------------------------------------------
@@ -228,6 +228,7 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
   const floaters = new Map<string, Floater>();
   const checkboxes = new Map<string, HTMLInputElement>();
   const hueOf = new Map<string, number>();
+  const indexOf = new Map<string, number>();     // interest label -> its data-index
 
   function pulse(el: HTMLElement): void {
     el.classList.remove('pulse');
@@ -237,13 +238,19 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
 
   /** Background blobs take the colors of the last three selections. */
   function updateGlow(): void {
-    const h = [...selected].map((l) => hueOf.get(l) ?? 0).slice(-3);
+    const rootStyle = getComputedStyle(document.documentElement);     // hues can be changed live (colour panel)
+    const h = [...selected].map((l) => {
+      const v = parseFloat(rootStyle.getPropertyValue('--hue-' + indexOf.get(l)));
+      return Number.isFinite(v) ? v : hueOf.get(l) ?? 0;
+    }).slice(-3);
     ['--g1', '--g2', '--g3'].forEach((prop, i) => {
       if (h.length === 0) { backdrop.style.removeProperty(prop); return; }
       const hue = [h[0], h[1] ?? h[0] + 40, h[2] ?? h[0] - 40][i];
       backdrop.style.setProperty(prop, 'hsl(' + (((hue % 360) + 360) % 360) + ' 80% 62%)');
     });
   }
+
+  document.addEventListener('colors:change', updateGlow);              // fired by colorPanel.ts
 
   function setInterest(label: string, on: boolean): void {
     if (on === selected.has(label)) return;          // already in that state; also stops sync loops
@@ -264,13 +271,19 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
     document.dispatchEvent(new CustomEvent<string[]>('interests:change', { detail: [...selected] }));
   }
 
-  // Create stationary interest chips
-  INTERESTS.forEach((o) => {
+  // Default hues sit in a stylesheet rule as --hue-0, --hue-1, ... so a value set on <html> (by the colour
+  // panel) wins, and removing it restores the default. The word and the chip with the same data-index share one.
+  const hueStyle = document.createElement('style');
+  hueStyle.textContent = ':root { ' + INTERESTS.map((o, i) => `--hue-${i}: ${o.hue};`).join(' ') + ' }';
+  document.head.appendChild(hueStyle);
+
+  INTERESTS.forEach((o, i) => {
     hueOf.set(o.label, o.hue);
+    indexOf.set(o.label, i);
     const chip = document.createElement('label');
     chip.className = 'interest-chip';
-    chip.style.setProperty('--hue', String(o.hue));
-    chip.setAttribute('data-interest-index', String(o.index));
+    chip.dataset.index = String(i);
+    chip.style.setProperty('--hue', `var(--hue-${i})`);
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.value = o.label;
@@ -527,9 +540,9 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
       face.className = 'float-face';
       face.textContent = s.label;
       el.style.setProperty('--fs', Math.min(44, Math.max(18, size * 0.22)) + 'px');
-      el.style.setProperty('--hue', String(s.hue));
-      el.setAttribute('data-interest-index', String(s.index));
-      el.setAttribute('data-interest-name', s.label);
+      const idx = indexOf.get(s.label) ?? 0;
+      el.dataset.index = String(idx);
+      el.style.setProperty('--hue', `var(--hue-${idx})`);
       el.setAttribute('role', 'button');
       el.setAttribute('aria-pressed', 'false');
       el.tabIndex = 0;
@@ -548,7 +561,7 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
     const it: Floater = {
       el,
       label: s.kind === 'interest' ? s.label : null,
-      hue: s.kind === 'interest' ? s.hue : undefined,
+      hue: s.kind === 'interest' ? `var(--hue-${indexOf.get(s.label) ?? 0})` : undefined,
       quote: s.quote,
       author: s.author,
       text: s.text,

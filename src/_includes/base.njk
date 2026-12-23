@@ -45,8 +45,7 @@
     </script>
 </head>
 
-<body style="--hue: 285">
-
+<body>
     <header class="site-header">
         <a href="{{ '/' | url }}" class="site-header__name">{{ site.name | default("") }}</a>
         <div class="nav-toggle-wrapper">
@@ -63,20 +62,22 @@
         </div>
 
         <nav id="primary-nav" class="site-nav" aria-label="Primary">
-            <div class="color-panel"></div>
-            <button class="theme-toggle" id="theme" type="button" aria-label="Switch colour theme" data-theme-toggle>
-                <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-                    stroke-linecap="round">
-                    <circle cx="12" cy="12" r="4" />
-                    <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5" />
-                </svg>
-                <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-                    stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
-                </svg>
-            </button>
-            <div class="site-nav-items">
+            <div class="toggle-panels">
+                <div class="color-panel"></div>
+                <button class="theme-toggle" id="theme" type="button" aria-label="Switch colour theme" data-theme-toggle>
+                    <svg class="sun" viewBox="0 0 24 24" fill="none" stroke-width="1.6"
+                        stroke-linecap="round">
+                        <circle cx="12" cy="12" r="4" />
+                        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5" />
+                    </svg>
+                    <svg class="moon" viewBox="0 0 24 24" fill="none" stroke-width="1.6"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+                    </svg>
+                </button>
+            </div>
 
+            <div class="site-nav-items">
                 <div class="site-nav__item">
                     <a href="{{ '/' | url }}" {% if currentPath == homePath %} aria-current="page"
                         {% endif %}>Latest</a>

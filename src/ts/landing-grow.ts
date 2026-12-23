@@ -529,6 +529,7 @@ export function initGrowingIcons(skySelector: string, base: string, hooks: Parti
       el.style.setProperty('--fs', Math.min(44, Math.max(18, size * 0.22)) + 'px');
       el.style.setProperty('--hue', String(s.hue));
       el.setAttribute('data-interest-index', String(s.index));
+      el.setAttribute('data-interest-name', s.label);
       el.setAttribute('role', 'button');
       el.setAttribute('aria-pressed', 'false');
       el.tabIndex = 0;

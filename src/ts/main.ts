@@ -7,7 +7,7 @@ initGrowingIconsV1('#sky-grow-v1', '/trojan-world-site/');
 initGrowingIcons('#sky-grow', '/trojan-world-site/');
 initThemeToggle('data-theme-toggle', 'data-theme');
 initNavToggle('.nav-toggle');
-//initColorPanel();
+initColorPanel();
 
 
 const THEME_KEYS = ['system', 'light', 'dark'] as const; // Appearance themes for demo
@@ -51,21 +51,40 @@ function initThemeToggle(toggleAttr: string, themeAttr: string) {
 }
 
 function initColorPanel() {
-    const hue1 = document.querySelector('.site-nav #hue1');
-    hue1?.addEventListener('click', () => {
-        console.log('hue1: ', hue1);
-        changeInterestColor(0, 100);        
-    });
+    const interests: NodeListOf<HTMLElement> = document.querySelectorAll('[data-interest-index]');
+    const interestsLength = interests.length / 2;
+
+    const colorPanel = document.querySelector('.color-panel');
+    console.log('colorPanel: ', colorPanel);
+    if (!colorPanel) return;
+
+    for (let i = 0; i < interestsLength; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'site-nav-item';
+        btn.id = `hue${i}`;
+        // btn.innerHTML = 
+        colorPanel.appendChild(btn);
+        const filtered = [...interests].filter(interest => interest.dataset.interestIndex === String(i));
+        var interestText: string;
+        const floater = filtered.forEach(f => {
+            if (btn.innerHTML.length > 0) {return; } else{
+                btn.innerHTML = f.dataset.interestName ?? '';
+            }
+            console.log('btn.innerHTML: ', btn.innerHTML);
+        });
+    }
 }
 
 function changeInterestColor(index: number, hue: number) {
     const interests: NodeListOf<HTMLElement> = document.querySelectorAll('[data-interest-index]');
+    const interestsLength = interests.length / 2;
+    const colorPanel = document.querySelector('.color-panel');
 
-    const filtered = [...interests].filter(interest => interest.dataset.interestIndex === String(index));
+    // for (let i = 0; i < interestsLength; i++) {
+    //     const filtered = [...interests].filter(interest => interest.dataset.interestIndex === String(index));
+    // }
 
-    filtered.forEach(interest =>
-        interest.style.setProperty('--hue', String(hue))
-    )
+    // filtered.forEach(interest =>
+    //     interest.style.setProperty('--hue', String(hue))
+    // )
 }
-
-
